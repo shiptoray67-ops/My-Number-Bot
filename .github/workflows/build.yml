@@ -162,7 +162,8 @@ jobs:
 
               <application
                   android:allowBackup="false"
-                  android:icon="@drawable/ic_launcher"
+                  android:icon="@mipmap/ic_frd"
+                  android:roundIcon="@mipmap/ic_frd"
                   android:label="FRD Proxy"
                   android:supportsRtl="true"
                   android:theme="@style/Theme.ProxyHub">
@@ -261,7 +262,15 @@ jobs:
           import androidx.compose.material3.OutlinedTextFieldDefaults
           import androidx.compose.material3.Text
           import androidx.compose.material3.lightColorScheme
+          import androidx.compose.foundation.Canvas
           import androidx.compose.runtime.Composable
+          import androidx.compose.ui.geometry.CornerRadius
+          import androidx.compose.ui.geometry.Offset
+          import androidx.compose.ui.geometry.Size
+          import androidx.compose.ui.graphics.Path
+          import androidx.compose.ui.graphics.StrokeCap
+          import androidx.compose.ui.graphics.StrokeJoin
+          import androidx.compose.ui.graphics.drawscope.Stroke
           import androidx.compose.runtime.getValue
           import androidx.compose.runtime.remember
           import androidx.compose.ui.Alignment
@@ -343,7 +352,7 @@ jobs:
 
           /** Square emoji icon button (save / delete). */
           @Composable
-          fun IconBtn(icon: String, colors: List<Color>, onClick: () -> Unit) {
+          fun IconBtn(icon: Ic, colors: List<Color>, onClick: () -> Unit) {
               val src = remember { MutableInteractionSource() }
               val pressed by src.collectIsPressedAsState()
               val sc by animateFloatAsState(
@@ -360,7 +369,7 @@ jobs:
                       .clickable(interactionSource = src, indication = null, onClick = onClick),
                   contentAlignment = Alignment.Center
               ) {
-                  Text(icon, fontSize = 18.sp)
+                  AppIcon(icon, Color.White, Modifier.size(20.dp))
               }
           }
 
@@ -428,10 +437,10 @@ jobs:
           @Composable
           fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
               val items = listOf(
-                  Pair("🔌", "Connect"),
-                  Pair("📑", "Saved"),
-                  Pair("🧩", "Apps"),
-                  Pair("⚙️", "Settings")
+                  Pair(Ic.POWER, "Connect"),
+                  Pair(Ic.BOOKMARK, "Saved"),
+                  Pair(Ic.GRID, "Apps"),
+                  Pair(Ic.SLIDERS, "Settings")
               )
               Row(
                   modifier = Modifier
@@ -467,7 +476,7 @@ jobs:
                                   .background(bg),
                               contentAlignment = Alignment.Center
                           ) {
-                              Text(items[i].first, fontSize = 18.sp)
+                              AppIcon(items[i].first, if (sel) Blue else Muted, Modifier.size(22.dp))
                           }
                           Text(
                               items[i].second,
@@ -475,6 +484,94 @@ jobs:
                               fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                               color = if (sel) Blue else Muted
                           )
+                      }
+                  }
+              }
+          }
+
+          enum class Ic { POWER, BOOKMARK, GRID, SLIDERS, TRASH, SAVE, EYE, EYE_OFF }
+
+          /** Hand-drawn vector icons (no emoji). */
+          @Composable
+          fun AppIcon(kind: Ic, tint: Color, modifier: Modifier = Modifier.size(24.dp)) {
+              Canvas(modifier) {
+                  val w = size.width
+                  val h = size.height
+                  val sw = w * 0.085f
+                  val st = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                  when (kind) {
+                      Ic.POWER -> {
+                          drawArc(
+                              color = tint,
+                              startAngle = -50f,
+                              sweepAngle = 280f,
+                              useCenter = false,
+                              topLeft = Offset(w * 0.18f, h * 0.22f),
+                              size = Size(w * 0.64f, h * 0.64f),
+                              style = st
+                          )
+                          drawLine(tint, Offset(w * 0.5f, h * 0.08f), Offset(w * 0.5f, h * 0.48f), strokeWidth = sw, cap = StrokeCap.Round)
+                      }
+                      Ic.BOOKMARK -> {
+                          val p = Path()
+                          p.moveTo(w * 0.27f, h * 0.12f)
+                          p.lineTo(w * 0.73f, h * 0.12f)
+                          p.lineTo(w * 0.73f, h * 0.88f)
+                          p.lineTo(w * 0.5f, h * 0.68f)
+                          p.lineTo(w * 0.27f, h * 0.88f)
+                          p.close()
+                          drawPath(p, tint, style = st)
+                      }
+                      Ic.GRID -> {
+                          val s = Size(w * 0.30f, h * 0.30f)
+                          val r = CornerRadius(w * 0.08f, w * 0.08f)
+                          drawRoundRect(tint, Offset(w * 0.14f, h * 0.14f), s, r, style = st)
+                          drawRoundRect(tint, Offset(w * 0.56f, h * 0.14f), s, r, style = st)
+                          drawRoundRect(tint, Offset(w * 0.14f, h * 0.56f), s, r, style = st)
+                          drawRoundRect(tint, Offset(w * 0.56f, h * 0.56f), s, r, style = st)
+                      }
+                      Ic.SLIDERS -> {
+                          drawLine(tint, Offset(w * 0.12f, h * 0.25f), Offset(w * 0.88f, h * 0.25f), strokeWidth = sw, cap = StrokeCap.Round)
+                          drawLine(tint, Offset(w * 0.12f, h * 0.50f), Offset(w * 0.88f, h * 0.50f), strokeWidth = sw, cap = StrokeCap.Round)
+                          drawLine(tint, Offset(w * 0.12f, h * 0.75f), Offset(w * 0.88f, h * 0.75f), strokeWidth = sw, cap = StrokeCap.Round)
+                          drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.34f, h * 0.25f))
+                          drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.68f, h * 0.50f))
+                          drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.45f, h * 0.75f))
+                      }
+                      Ic.TRASH -> {
+                          drawLine(tint, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), strokeWidth = sw, cap = StrokeCap.Round)
+                          drawLine(tint, Offset(w * 0.38f, h * 0.12f), Offset(w * 0.62f, h * 0.12f), strokeWidth = sw, cap = StrokeCap.Round)
+                          val p = Path()
+                          p.moveTo(w * 0.24f, h * 0.36f)
+                          p.lineTo(w * 0.30f, h * 0.88f)
+                          p.lineTo(w * 0.70f, h * 0.88f)
+                          p.lineTo(w * 0.76f, h * 0.36f)
+                          drawPath(p, tint, style = st)
+                          drawLine(tint, Offset(w * 0.42f, h * 0.48f), Offset(w * 0.42f, h * 0.74f), strokeWidth = sw, cap = StrokeCap.Round)
+                          drawLine(tint, Offset(w * 0.58f, h * 0.48f), Offset(w * 0.58f, h * 0.74f), strokeWidth = sw, cap = StrokeCap.Round)
+                      }
+                      Ic.SAVE -> {
+                          val p = Path()
+                          p.moveTo(w * 0.16f, h * 0.12f)
+                          p.lineTo(w * 0.72f, h * 0.12f)
+                          p.lineTo(w * 0.88f, h * 0.28f)
+                          p.lineTo(w * 0.88f, h * 0.88f)
+                          p.lineTo(w * 0.16f, h * 0.88f)
+                          p.close()
+                          drawPath(p, tint, style = st)
+                          drawRect(tint, Offset(w * 0.32f, h * 0.12f), Size(w * 0.30f, h * 0.20f), style = st)
+                          drawRect(tint, Offset(w * 0.30f, h * 0.55f), Size(w * 0.40f, h * 0.33f), style = st)
+                      }
+                      Ic.EYE, Ic.EYE_OFF -> {
+                          val p = Path()
+                          p.moveTo(w * 0.07f, h * 0.5f)
+                          p.quadraticBezierTo(w * 0.5f, h * 0.10f, w * 0.93f, h * 0.5f)
+                          p.quadraticBezierTo(w * 0.5f, h * 0.90f, w * 0.07f, h * 0.5f)
+                          drawPath(p, tint, style = st)
+                          drawCircle(tint, radius = w * 0.13f, center = Offset(w * 0.5f, h * 0.5f), style = st)
+                          if (kind == Ic.EYE_OFF) {
+                              drawLine(tint, Offset(w * 0.18f, h * 0.84f), Offset(w * 0.82f, h * 0.16f), strokeWidth = sw, cap = StrokeCap.Round)
+                          }
                       }
                   }
               }
@@ -1205,7 +1302,7 @@ jobs:
                   // Header
                   Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                       Image(
-                          painter = painterResource(R.drawable.ic_launcher),
+                          painter = painterResource(R.drawable.ic_frd_logo),
                           contentDescription = null,
                           modifier = Modifier.size(42.dp).clip(CircleShape)
                       )
@@ -1215,7 +1312,7 @@ jobs:
                           Text("Secure • Fast • Reliable", color = Muted, fontSize = 10.sp)
                       }
                       Spacer(Modifier.weight(1f))
-                      IconBtn("🗑️", listOf(Color(0xFFFB7185), Red)) {
+                      IconBtn(Ic.TRASH, listOf(Color(0xFFFB7185), Red)) {
                           val id = form.currentId
                           if (id != null) {
                               store.saveProfiles(store.profiles().filter { it.id != id })
@@ -1230,7 +1327,7 @@ jobs:
                           }
                       }
                       Spacer(Modifier.width(8.dp))
-                      IconBtn("💾", listOf(Color(0xFF34D399), Green)) {
+                      IconBtn(Ic.SAVE, listOf(Color(0xFF34D399), Green)) {
                           val hp = form.hostPort()
                           if (hp == null) {
                               toast(ctx, "Enter a valid server:port first")
@@ -1361,14 +1458,14 @@ jobs:
                                       keyboard = KeyboardType.Password,
                                       visual = if (form.showPass) VisualTransformation.None else PasswordVisualTransformation(),
                                       trailing = {
-                                          Text(
-                                              if (form.showPass) "🙈" else "👁️",
-                                              fontSize = 16.sp,
-                                              modifier = Modifier
+                                          Box(
+                                              Modifier
                                                   .clip(CircleShape)
                                                   .clickable { form.showPass = !form.showPass }
                                                   .padding(6.dp)
-                                          )
+                                          ) {
+                                              AppIcon(if (form.showPass) Ic.EYE_OFF else Ic.EYE, Muted, Modifier.size(18.dp))
+                                          }
                                       }
                                   )
                               }
@@ -2627,7 +2724,7 @@ jobs:
       - name: Install app logo
         run: |
           set -e
-          mkdir -p app/src/main/res/drawable-nodpi
+          mkdir -p app/src/main/res/drawable app/src/main/res/drawable-nodpi app/src/main/res/mipmap-nodpi app/src/main/res/mipmap-anydpi-v26
           cat > logo.b64 <<'__PH_EOF__'
           iVBORw0KGgoAAAANSUhEUgAAAUAAAAFACAYAAADNkKWqAAEAAElEQVR42ux9e3wU1d3+c87M7Gaz
           SXYTAhJuUQIGUaEgFpSLGLxURSvSixW1YqviBX/Yvq+1tmrVVq2tlbeoUK2XqlitolZRqwJawAuK
@@ -4001,7 +4098,21 @@ jobs:
           B0DnGYYAfJWdlSFLySmys3P2V06bJCdldKxL6ZBaZEtKUSkV3Y2dU1UUqmquOyGEUUoYYCRBGp0r
           jTvibffsjmUOttW6aEba7VdTutbWx/8D+Inz4+km/j4AAAAASUVORK5CYII=
           __PH_EOF__
-          base64 -d logo.b64 > app/src/main/res/drawable-nodpi/ic_launcher.png
+          base64 -d logo.b64 > app/src/main/res/drawable-nodpi/ic_frd_logo.png
+          cp app/src/main/res/drawable-nodpi/ic_frd_logo.png app/src/main/res/mipmap-nodpi/ic_frd.png
+          cat > app/src/main/res/drawable/ic_frd_fg.xml <<'__XML_EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <inset xmlns:android="http://schemas.android.com/apk/res/android"
+              android:drawable="@drawable/ic_frd_logo"
+              android:inset="17%" />
+          __XML_EOF__
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_frd.xml <<'__XML_EOF__'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@android:color/white" />
+              <foreground android:drawable="@drawable/ic_frd_fg" />
+          </adaptive-icon>
+          __XML_EOF__
           rm logo.b64
 
       - name: Install signing key
@@ -4078,37 +4189,101 @@ jobs:
             echo "ERROR: hev-jni.c not found in hev-socks5-tunnel"
             exit 1
           fi
+          echo "---- JNI source: $SRC"
+          grep -nE 'PKGNAME|CLSNAME|FindClass|RegisterNatives' "$SRC" || true
+          grep -rnE 'PKGNAME|CLSNAME' "$JNI/hev-socks5-tunnel" --include=*.mk || true
 
-          if grep -q PKGNAME "$SRC"; then
-            PKG="com/proxyhub/app"
-            FLAGS="-DPKGNAME=com/proxyhub/app -DCLSNAME=TProxyService"
-          else
-            PKG=$(grep -oE '"[A-Za-z0-9_/]+/TProxyService"' "$SRC" | head -n1 | tr -d '"' | sed 's#/TProxyService$##' || true)
-            FLAGS=""
-            if [ -z "$PKG" ]; then
-              echo "ERROR: could not detect JNI package"
-              exit 1
+          cat > "$JNI/Application.mk" <<__MK_EOF__
+          APP_OPTIM := release
+          APP_PLATFORM := android-24
+          APP_ABI := armeabi-v7a arm64-v8a x86_64
+          APP_CFLAGS := -O3 -DPKGNAME=com/proxyhub/app -DCLSNAME=TProxyService
+          NDK_TOOLCHAIN_VERSION := clang
+          __MK_EOF__
+
+          # Probe build (arm64 only) to find out which Java class the native library really expects
+          PROBE=/tmp/ndkprobe
+          rm -rf "$PROBE"
+          mkdir -p "$PROBE"
+          if [ -n "$ANDROID_NDK_LATEST_HOME" ]; then
+            ( cd app/src/main && "$ANDROID_NDK_LATEST_HOME/ndk-build" NDK_PROJECT_PATH=null APP_BUILD_SCRIPT="$PWD/jni/Android.mk" NDK_APPLICATION_MK="$PWD/jni/Application.mk" APP_ABI=arm64-v8a NDK_OUT="$PROBE/obj" NDK_LIBS_OUT="$PROBE/libs" -j4 ) > "$PROBE/log.txt" 2>&1 || { tail -n 30 "$PROBE/log.txt"; echo "probe build failed, continuing with defaults"; }
+          fi
+          PKG="com/proxyhub/app"
+          SO=$(find "$PROBE/libs" -name 'libhev-socks5-tunnel.so' 2>/dev/null | head -n1 || true)
+          if [ -n "$SO" ]; then
+            FOUND=$(strings -a "$SO" | grep -E '^[A-Za-z0-9_]+(/[A-Za-z0-9_]+)*/TProxyService$' | head -n1 || true)
+            echo "class string inside .so: $FOUND"
+            if [ -n "$FOUND" ]; then
+              PKG="${FOUND%/TProxyService}"
             fi
           fi
           PKGDOT=$(echo "$PKG" | tr '/' '.')
-          echo "JNI package: $PKGDOT"
+          echo "Using JNI package: $PKGDOT"
 
-          mkdir -p "app/src/main/java/$PKG"
-          cat > "app/src/main/java/$PKG/TProxyService.java" <<__JAVA_EOF__
-          package $PKGDOT;
+          cat > gen_tproxy.py <<'__PY_EOF__'
+          import os
+          import re
+          import sys
 
-          public class TProxyService {
-              static {
-                  System.loadLibrary("hev-socks5-tunnel");
-              }
+          src, pkg = sys.argv[1], sys.argv[2]
+          text = open(src, encoding='utf-8', errors='ignore').read()
+          ents = re.findall(r'\{\s*"(\w+)"\s*,\s*"(\([^"]*\)[^"]*)"', text)
+          prim = {'V': 'void', 'I': 'int', 'J': 'long', 'Z': 'boolean', 'B': 'byte', 'C': 'char', 'S': 'short', 'F': 'float', 'D': 'double'}
 
-              public static native void TProxyStartService(String configPath, int fd);
 
-              public static native void TProxyStopService();
+          def one(sig, i):
+              dim = 0
+              while sig[i] == '[':
+                  dim += 1
+                  i += 1
+              if sig[i] == 'L':
+                  j = sig.index(';', i)
+                  name = sig[i + 1:j].replace('/', '.')
+                  i = j + 1
+                  if name == 'java.lang.String':
+                      name = 'String'
+              else:
+                  name = prim[sig[i]]
+                  i += 1
+              return name + '[]' * dim, i
 
-              public static native long[] TProxyGetStats();
-          }
-          __JAVA_EOF__
+
+          def parse(sig):
+              i = 1
+              args = []
+              while sig[i] != ')':
+                  t, i = one(sig, i)
+                  args.append(t)
+              ret, _ = one(sig, i + 1)
+              return args, ret
+
+
+          decl = []
+          seen = set()
+          for name, sig in ents:
+              if name in seen:
+                  continue
+              try:
+                  a, r = parse(sig)
+              except Exception:
+                  continue
+              seen.add(name)
+              params = ', '.join('%s a%d' % (t, k) for k, t in enumerate(a))
+              decl.append('    public static native %s %s(%s);' % (r, name, params))
+          if 'TProxyStartService' not in seen:
+              decl = [
+                  '    public static native void TProxyStartService(String a0, int a1);',
+                  '    public static native void TProxyStopService();',
+                  '    public static native long[] TProxyGetStats();',
+              ]
+          out = 'package %s;\n\npublic class TProxyService {\n    static {\n        System.loadLibrary("hev-socks5-tunnel");\n    }\n\n%s\n}\n' % (pkg.replace('/', '.'), '\n\n'.join(decl))
+          d = os.path.join('app/src/main/java', pkg)
+          os.makedirs(d, exist_ok=True)
+          open(os.path.join(d, 'TProxyService.java'), 'w').write(out)
+          print(out)
+          __PY_EOF__
+          python3 gen_tproxy.py "$SRC" "$PKG"
+          rm gen_tproxy.py
 
           cat > app/src/main/java/com/proxyhub/app/Tun2Socks.java <<__JAVA_EOF__
           package com.proxyhub.app;
@@ -4123,14 +4298,6 @@ jobs:
               }
           }
           __JAVA_EOF__
-
-          cat > "$JNI/Application.mk" <<__MK_EOF__
-          APP_OPTIM := release
-          APP_PLATFORM := android-24
-          APP_ABI := armeabi-v7a arm64-v8a x86_64
-          APP_CFLAGS := -O3 $FLAGS
-          NDK_TOOLCHAIN_VERSION := clang
-          __MK_EOF__
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5

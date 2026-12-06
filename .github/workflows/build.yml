@@ -259,6 +259,7 @@ jobs:
           import androidx.compose.foundation.layout.padding
           import androidx.compose.foundation.layout.size
           import androidx.compose.foundation.layout.width
+          import androidx.compose.foundation.layout.widthIn
           import androidx.compose.foundation.shape.CircleShape
           import androidx.compose.foundation.shape.RoundedCornerShape
           import androidx.compose.foundation.text.BasicTextField
@@ -271,10 +272,14 @@ jobs:
           import androidx.compose.material3.Text
           import androidx.compose.material3.lightColorScheme
           import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.CompositionLocalProvider
           import androidx.compose.runtime.getValue
+          import androidx.compose.runtime.mutableFloatStateOf
           import androidx.compose.runtime.remember
+          import androidx.compose.runtime.setValue
           import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.alpha
           import androidx.compose.ui.draw.clip
           import androidx.compose.ui.draw.scale
           import androidx.compose.ui.draw.shadow
@@ -289,11 +294,18 @@ jobs:
           import androidx.compose.ui.graphics.StrokeJoin
           import androidx.compose.ui.graphics.drawscope.Stroke
           import androidx.compose.ui.graphics.vector.ImageVector
+          import androidx.compose.ui.platform.LocalConfiguration
+          import androidx.compose.ui.platform.LocalDensity
           import androidx.compose.ui.text.TextStyle
           import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.input.ImeAction
           import androidx.compose.ui.text.input.KeyboardType
           import androidx.compose.ui.text.input.VisualTransformation
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.Density
           import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.TextUnit
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
 
@@ -312,16 +324,61 @@ jobs:
           val GlowAmbient = Color(0x22F97316)
           val GlowSpot = Color(0x44F97316)
 
+          /**
+           * Every phone / tablet gets the same proportions: the whole UI is scaled to the screen,
+           * and the system font size setting is ignored so text never gets too big or too small.
+           */
           @Composable
           fun ProxyHubTheme(content: @Composable () -> Unit) {
-              MaterialTheme(
-                  colorScheme = lightColorScheme(
-                      primary = Orange,
-                      secondary = OrangeLight,
-                      background = Bg,
-                      surface = Color.White
-                  ),
-                  content = content
+              val cfg = LocalConfiguration.current
+              val base = LocalDensity.current
+              val wDp = cfg.screenWidthDp.toFloat()
+              val hDp = cfg.screenHeightDp.toFloat()
+              val kw = minOf(wDp, 520f) / 392f
+              val kh = hDp / 800f
+              val k = minOf(kw, kh).coerceIn(0.82f, 1.35f)
+              val dens = Density(density = base.density * k, fontScale = 1f)
+              CompositionLocalProvider(LocalDensity provides dens) {
+                  MaterialTheme(
+                      colorScheme = lightColorScheme(
+                          primary = Orange,
+                          secondary = OrangeLight,
+                          background = Bg,
+                          surface = Color.White
+                      ),
+                      content = content
+                  )
+              }
+          }
+
+          /** Text that shrinks itself until it fits. */
+          @Composable
+          fun FitText(
+              text: String,
+              modifier: Modifier = Modifier,
+              color: Color = Ink,
+              fontSize: TextUnit = 16.sp,
+              fontWeight: FontWeight? = null,
+              maxLines: Int = 1,
+              minScale: Float = 0.55f,
+              textAlign: TextAlign? = null
+          ) {
+              var scale by remember(text, fontSize) { mutableFloatStateOf(1f) }
+              Text(
+                  text = text,
+                  modifier = modifier,
+                  color = color,
+                  fontSize = fontSize * scale,
+                  fontWeight = fontWeight,
+                  maxLines = maxLines,
+                  softWrap = maxLines > 1,
+                  overflow = TextOverflow.Clip,
+                  textAlign = textAlign,
+                  onTextLayout = { r ->
+                      if (r.hasVisualOverflow && scale > minScale) {
+                          scale = (scale * 0.92f).coerceAtLeast(minScale)
+                      }
+                  }
               )
           }
 
@@ -428,7 +485,25 @@ jobs:
               Box(m) { content() }
           }
 
-          /** Big orange gradient button with press animation. */
+          /** Light card without shadow - used for long lists so scrolling stays smooth. */
+          @Composable
+          fun FlatCard(
+              modifier: Modifier = Modifier,
+              radius: Dp = 16.dp,
+              fill: Color = Color.White,
+              border: Color? = null,
+              onClick: (() -> Unit)? = null,
+              content: @Composable BoxScope.() -> Unit
+          ) {
+              val shape = RoundedCornerShape(radius)
+              var m = modifier
+                  .clip(shape)
+                  .background(fill)
+                  .border(if (border != null) 1.5.dp else 1.dp, border ?: Color(0x1AF97316), shape)
+              if (onClick != null) m = m.clickable(onClick = onClick)
+              Box(m) { content() }
+          }
+
           @Composable
           fun OrangeButton(
               text: String,
@@ -438,6 +513,7 @@ jobs:
               arrow: Boolean = false,
               colors: List<Color> = Brand,
               icon: (@Composable () -> Unit)? = null,
+              fontSize: TextUnit = 18.sp,
               onClick: () -> Unit
           ) {
               val src = remember { MutableInteractionSource() }
@@ -455,13 +531,18 @@ jobs:
                       .shadow(10.dp, shape, ambientColor = Color(0x44F97316), spotColor = Color(0x88F97316))
                       .clip(shape)
                       .background(Brush.horizontalGradient(colors))
+                      .border(1.5.dp, Color(0x55FFFFFF), shape)
                       .clickable(interactionSource = src, indication = null, onClick = onClick),
                   contentAlignment = Alignment.Center
               ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
+                  Row(
+                      Modifier.padding(horizontal = if (arrow) height else 18.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.Center
+                  ) {
                       if (busy) {
                           CircularProgressIndicator(
-                              modifier = Modifier.size(22.dp),
+                              modifier = Modifier.size(20.dp),
                               color = Color.White,
                               strokeWidth = 2.5.dp
                           )
@@ -470,25 +551,24 @@ jobs:
                           icon()
                           Spacer(Modifier.width(10.dp))
                       }
-                      Text(text, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                      FitText(text, color = Color.White, fontSize = fontSize, fontWeight = FontWeight.Bold)
                   }
                   if (arrow) {
                       Box(
                           Modifier
                               .align(Alignment.CenterEnd)
-                              .padding(end = 8.dp)
-                              .size(height - 16.dp)
+                              .padding(end = 7.dp)
+                              .size(height - 14.dp)
                               .clip(CircleShape)
                               .background(Color(0x33FFFFFF)),
                           contentAlignment = Alignment.Center
                       ) {
-                          AppIcon(Ic.CHEVRON_R, Color.White, Modifier.size(22.dp))
+                          AppIcon(Ic.CHEVRON_R, Color.White, Modifier.size(20.dp))
                       }
                   }
               }
           }
 
-          /** White secondary button (icon + text). */
           @Composable
           fun SoftButton(
               text: String,
@@ -515,24 +595,24 @@ jobs:
                       .background(Color.White)
                       .border(1.dp, Color(0x22F97316), shape)
                       .clickable(interactionSource = src, indication = null, onClick = onClick)
-                      .padding(horizontal = 16.dp),
+                      .padding(horizontal = 12.dp),
                   contentAlignment = Alignment.Center
               ) {
-                  Row(verticalAlignment = Alignment.CenterVertically) {
+                  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                       if (icon != null) {
                           icon()
-                          Spacer(Modifier.width(8.dp))
+                          Spacer(Modifier.width(7.dp))
                       }
-                      Text(text, color = textColor, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                      FitText(text, color = textColor, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                   }
               }
           }
 
           @Composable
-          fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
+          fun HeaderCircle(onClick: () -> Unit, dim: Dp = 44.dp, content: @Composable () -> Unit) {
               Box(
                   Modifier
-                      .size(46.dp)
+                      .size(dim)
                       .shadow(8.dp, CircleShape, ambientColor = GlowAmbient, spotColor = GlowSpot)
                       .clip(CircleShape)
                       .background(Color.White)
@@ -570,10 +650,7 @@ jobs:
               }
           }
 
-          /**
-           * Card with a small label above the value. The text is NEVER clipped:
-           * there is no fixed height and long values wrap onto extra lines.
-           */
+          /** Card with a small label above the value. Newlines are blocked, text never gets clipped by a fixed height. */
           @Composable
           fun InputCard(
               value: String,
@@ -586,34 +663,44 @@ jobs:
               maxLines: Int = 1,
               placeholder: String = "",
               border: Color? = null,
+              enabled: Boolean = true,
+              compact: Boolean = false,
+              labelTrailing: (@Composable () -> Unit)? = null,
               trailing: (@Composable () -> Unit)? = null
           ) {
-              SoftCard(modifier.fillMaxWidth(), radius = 22.dp, border = border) {
+              val bubble = if (compact) 36.dp else 42.dp
+              SoftCard(modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.55f), radius = 22.dp, border = border) {
                   Row(
-                      Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                      Modifier.padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically
                   ) {
                       if (icon != null) {
-                          IconBubble(44.dp) { icon() }
-                          Spacer(Modifier.width(12.dp))
+                          IconBubble(bubble) { icon() }
+                          Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
                       }
                       Column(Modifier.weight(1f)) {
-                          Text(label, color = Muted, fontSize = 13.sp)
-                          Spacer(Modifier.height(2.dp))
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              Text(
+                                  label, color = Muted, fontSize = 12.sp, maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                              )
+                              if (labelTrailing != null) labelTrailing()
+                          }
                           BasicTextField(
                               value = value,
-                              onValueChange = onChange,
+                              onValueChange = { onChange(it.replace("\n", "").replace("\r", "")) },
+                              enabled = enabled,
                               singleLine = maxLines == 1,
                               maxLines = maxLines,
-                              textStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink),
-                              keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+                              textStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink),
+                              keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
                               visualTransformation = visual,
                               cursorBrush = SolidColor(Orange),
                               modifier = Modifier.fillMaxWidth(),
                               decorationBox = { inner ->
                                   Box {
                                       if (value.isEmpty() && placeholder.isNotEmpty()) {
-                                          Text(placeholder, color = Color(0xFFB8BCCB), fontSize = 17.sp)
+                                          Text(placeholder, color = Color(0xFFB8BCCB), fontSize = 16.sp)
                                       }
                                       inner()
                                   }
@@ -633,21 +720,21 @@ jobs:
           fun SearchPill(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
               SoftCard(modifier.fillMaxWidth(), radius = 26.dp) {
                   Row(
-                      Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                      Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                       verticalAlignment = Alignment.CenterVertically
                   ) {
-                      Ico(Icons.Rounded.Search, Muted, 24.dp)
-                      Spacer(Modifier.width(12.dp))
+                      Ico(Icons.Rounded.Search, Muted, 22.dp)
+                      Spacer(Modifier.width(10.dp))
                       BasicTextField(
                           value = value,
                           onValueChange = onChange,
                           singleLine = true,
-                          textStyle = TextStyle(fontSize = 17.sp, color = Ink),
+                          textStyle = TextStyle(fontSize = 16.sp, color = Ink),
                           cursorBrush = SolidColor(Orange),
                           modifier = Modifier.weight(1f),
                           decorationBox = { inner ->
                               Box {
-                                  if (value.isEmpty()) Text(placeholder, color = Color(0xFF9A9FB3), fontSize = 17.sp)
+                                  if (value.isEmpty()) Text(placeholder, color = Color(0xFF9A9FB3), fontSize = 16.sp)
                                   inner()
                               }
                           }
@@ -657,24 +744,34 @@ jobs:
           }
 
           @Composable
-          fun ScreenTitle(title: String, sub: String, trailing: (@Composable () -> Unit)? = null) {
+          fun ScreenTitle(
+              title: String,
+              sub: String,
+              bar: Boolean = true,
+              trailing: (@Composable () -> Unit)? = null
+          ) {
               Row(
-                  Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                  Modifier.fillMaxWidth().padding(bottom = 4.dp),
                   verticalAlignment = Alignment.CenterVertically
               ) {
-                  Box(
-                      Modifier
-                          .width(5.dp)
-                          .height(52.dp)
-                          .clip(CircleShape)
-                          .background(Brush.verticalGradient(Brand))
-                  )
-                  Spacer(Modifier.width(12.dp))
-                  Column(Modifier.weight(1f)) {
-                      Text(title, color = Ink, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
-                      Text(sub, color = Muted, fontSize = 15.sp)
+                  if (bar) {
+                      Box(
+                          Modifier
+                              .width(5.dp)
+                              .height(46.dp)
+                              .clip(CircleShape)
+                              .background(Brush.verticalGradient(Brand))
+                      )
+                      Spacer(Modifier.width(10.dp))
                   }
-                  if (trailing != null) trailing()
+                  Column(Modifier.weight(1f)) {
+                      FitText(title, color = Ink, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                      Text(sub, color = Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                  }
+                  if (trailing != null) {
+                      Spacer(Modifier.width(8.dp))
+                      trailing()
+                  }
               }
           }
 
@@ -686,15 +783,15 @@ jobs:
                   Pair(Ic.GRID, "Apps"),
                   Pair(Ic.SLIDERS, "Settings")
               )
-              val shape = RoundedCornerShape(32.dp)
+              val shape = RoundedCornerShape(30.dp)
               Row(
                   modifier = Modifier
                       .fillMaxWidth()
-                      .padding(horizontal = 10.dp, vertical = 8.dp)
+                      .padding(horizontal = 10.dp, vertical = 6.dp)
                       .shadow(12.dp, shape, ambientColor = GlowAmbient, spotColor = GlowSpot)
                       .clip(shape)
                       .background(Color.White)
-                      .padding(horizontal = 6.dp, vertical = 8.dp),
+                      .padding(horizontal = 4.dp, vertical = 6.dp),
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically
               ) {
@@ -716,31 +813,118 @@ jobs:
                       Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                           Column(
                               modifier = Modifier
-                                  .clip(RoundedCornerShape(26.dp))
+                                  .clip(RoundedCornerShape(24.dp))
                                   .background(bgBrush)
                                   .clickable { onSelect(i) }
-                                  .padding(horizontal = 14.dp, vertical = 8.dp),
+                                  .widthIn(min = 66.dp)
+                                  .padding(horizontal = 8.dp, vertical = 6.dp),
                               horizontalAlignment = Alignment.CenterHorizontally
                           ) {
-                              AppIcon(items[i].first, tint, Modifier.size(28.dp))
+                              AppIcon(items[i].first, tint, Modifier.size(26.dp))
                               Spacer(Modifier.height(2.dp))
-                              Text(
+                              FitText(
                                   items[i].second,
-                                  fontSize = 13.sp,
+                                  fontSize = 12.sp,
                                   fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                  color = tint,
-                                  maxLines = 1
+                                  color = tint
                               )
-                              Spacer(Modifier.height(3.dp))
+                              Spacer(Modifier.height(2.dp))
                               Box(
                                   Modifier
-                                      .width(34.dp)
+                                      .width(30.dp)
                                       .height(3.dp)
                                       .clip(CircleShape)
                                       .background(if (sel && !solid) Orange else Color.Transparent)
                               )
                           }
                       }
+                  }
+              }
+          }
+
+          /** Phone with a shield on a glowing pedestal (Whole Phone card). */
+          @Composable
+          fun PhoneArt(dim: Dp = 60.dp) {
+              Box(Modifier.size(dim), contentAlignment = Alignment.Center) {
+                  Canvas(Modifier.fillMaxSize()) {
+                      val w = size.width
+                      val h = size.height
+                      drawOval(Orange.copy(alpha = 0.22f), Offset(w * 0.02f, h * 0.78f), Size(w * 0.96f, h * 0.20f))
+                      drawOval(Orange.copy(alpha = 0.55f), Offset(w * 0.02f, h * 0.78f), Size(w * 0.96f, h * 0.20f), style = Stroke(width = w * 0.02f))
+                      drawRoundRect(Ink, Offset(w * 0.20f, h * 0.02f), Size(w * 0.46f, h * 0.80f), CornerRadius(w * 0.08f, w * 0.08f))
+                      drawRoundRect(
+                          Brush.verticalGradient(listOf(Color(0xFFFFE9D6), Color(0xFFFFB877))),
+                          Offset(w * 0.235f, h * 0.06f), Size(w * 0.39f, h * 0.72f), CornerRadius(w * 0.06f, w * 0.06f)
+                      )
+                  }
+                  ShieldBadge(Modifier.align(Alignment.CenterEnd).size(dim * 0.5f), lock = false)
+              }
+          }
+
+          /** Open box with floating app tiles (empty state). */
+          @Composable
+          fun OpenBoxArt(dim: Dp = 96.dp) {
+              Canvas(Modifier.size(dim)) {
+                  val w = size.width
+                  val h = size.height
+                  drawOval(Orange.copy(alpha = 0.12f), Offset(0f, h * 0.70f), Size(w, h * 0.26f))
+                  val left = Path()
+                  left.moveTo(w * 0.14f, h * 0.56f); left.lineTo(w * 0.50f, h * 0.68f)
+                  left.lineTo(w * 0.50f, h * 0.97f); left.lineTo(w * 0.14f, h * 0.84f); left.close()
+                  drawPath(left, Brush.verticalGradient(listOf(OrangeLight, Orange)))
+                  val right = Path()
+                  right.moveTo(w * 0.50f, h * 0.68f); right.lineTo(w * 0.86f, h * 0.56f)
+                  right.lineTo(w * 0.86f, h * 0.84f); right.lineTo(w * 0.50f, h * 0.97f); right.close()
+                  drawPath(right, Brush.verticalGradient(listOf(Orange, OrangeDeep)))
+                  val top = Path()
+                  top.moveTo(w * 0.50f, h * 0.44f); top.lineTo(w * 0.86f, h * 0.56f)
+                  top.lineTo(w * 0.50f, h * 0.68f); top.lineTo(w * 0.14f, h * 0.56f); top.close()
+                  drawPath(top, Color(0xFFFFD2A8))
+                  val fl = Path()
+                  fl.moveTo(w * 0.14f, h * 0.56f); fl.lineTo(w * 0.03f, h * 0.42f)
+                  fl.lineTo(w * 0.38f, h * 0.34f); fl.lineTo(w * 0.50f, h * 0.44f); fl.close()
+                  drawPath(fl, OrangeLight)
+                  val fr = Path()
+                  fr.moveTo(w * 0.86f, h * 0.56f); fr.lineTo(w * 0.97f, h * 0.42f)
+                  fr.lineTo(w * 0.62f, h * 0.34f); fr.lineTo(w * 0.50f, h * 0.44f); fr.close()
+                  drawPath(fr, Orange)
+                  val r = CornerRadius(w * 0.05f, w * 0.05f)
+                  drawRoundRect(Color(0xFF3B82F6), Offset(w * 0.18f, h * 0.10f), Size(w * 0.18f, w * 0.18f), r)
+                  drawRoundRect(Color(0xFFDB2777), Offset(w * 0.40f, h * 0.02f), Size(w * 0.18f, w * 0.18f), r)
+                  drawRoundRect(Color(0xFF22C55E), Offset(w * 0.62f, h * 0.10f), Size(w * 0.18f, w * 0.18f), r)
+              }
+          }
+
+          /** Small app logo tile (0 = f, 1 = camera, 2 = chat, other = X). */
+          @Composable
+          fun AppGlyph(kind: Int, dim: Dp = 30.dp) {
+              val shape = RoundedCornerShape(dim * 0.3f)
+              val brush: Brush = when (kind) {
+                  0 -> Brush.verticalGradient(listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8)))
+                  1 -> Brush.linearGradient(listOf(Color(0xFFF59E0B), Color(0xFFDB2777), Color(0xFF7C3AED)))
+                  2 -> Brush.verticalGradient(listOf(Color(0xFF4ADE80), Color(0xFF16A34A)))
+                  else -> Brush.verticalGradient(listOf(Color(0xFF1F2937), Color(0xFF000000)))
+              }
+              Box(Modifier.size(dim).clip(shape).background(brush), contentAlignment = Alignment.Center) {
+                  if (kind == 1 || kind == 2) {
+                      Canvas(Modifier.size(dim * 0.56f)) {
+                          val s = size.width
+                          if (kind == 1) {
+                              drawRoundRect(Color.White, Offset.Zero, Size(s, s), CornerRadius(s * 0.3f, s * 0.3f), style = Stroke(width = s * 0.12f))
+                              drawCircle(Color.White, s * 0.2f, center, style = Stroke(width = s * 0.11f))
+                              drawCircle(Color.White, s * 0.05f, Offset(s * 0.76f, s * 0.24f))
+                          } else {
+                              drawCircle(Color.White, s * 0.42f, center, style = Stroke(width = s * 0.12f))
+                              drawCircle(Color.White, s * 0.12f, center)
+                          }
+                      }
+                  } else {
+                      Text(
+                          if (kind == 0) "f" else "X",
+                          color = Color.White,
+                          fontSize = (dim.value * 0.6f).sp,
+                          fontWeight = FontWeight.ExtraBold
+                      )
                   }
               }
           }
@@ -802,7 +986,7 @@ jobs:
 
           enum class Ic {
               POWER, BOOKMARK, GRID, SLIDERS, TRASH, SAVE, EYE, EYE_OFF,
-              SERVER, GLOBE, BOLT, CLIPBOARD, TOWER, COPY, CHECK, CHEVRON_R, CHEVRON_D, CHEVRON_U, STAR
+              SERVER, GLOBE, BOLT, CLIPBOARD, TOWER, COPY, CHECK, CHEVRON_R, CHEVRON_D, CHEVRON_U, STAR, BULB
           }
 
           /** Hand-drawn vector icons (no emoji). */
@@ -957,6 +1141,11 @@ jobs:
                           p.lineTo(w * 0.82f, h * 0.64f)
                           drawPath(p, tint, style = Stroke(width = w * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                       }
+                      Ic.BULB -> {
+                          drawCircle(tint, radius = w * 0.26f, center = Offset(w * 0.5f, h * 0.38f))
+                          drawRoundRect(tint, Offset(w * 0.36f, h * 0.66f), Size(w * 0.28f, h * 0.10f), CornerRadius(w * 0.04f, w * 0.04f))
+                          drawRoundRect(tint, Offset(w * 0.40f, h * 0.80f), Size(w * 0.20f, h * 0.08f), CornerRadius(w * 0.04f, w * 0.04f))
+                      }
                       Ic.STAR -> {
                           val p = Path()
                           val cx = w * 0.5f
@@ -1091,6 +1280,7 @@ jobs:
               var pass by mutableStateOf(store.getStr("last_pass", ""))
               var showPass by mutableStateOf(false)
               var currentId by mutableStateOf<String?>(null)
+              var editing by mutableStateOf(false)
 
               fun hostPort(): Pair<String, Int>? {
                   val s = server.trim()
@@ -1236,13 +1426,32 @@ jobs:
           cat > "app/src/main/java/com/proxyhub/app/MainActivity.kt" <<'__PH_EOF__'
           package com.proxyhub.app
 
+          import android.graphics.Color
+          import android.os.Build
           import android.os.Bundle
+          import android.view.WindowManager
           import androidx.activity.ComponentActivity
           import androidx.activity.compose.setContent
+          import androidx.core.view.WindowCompat
 
           class MainActivity : ComponentActivity() {
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  // Edge-to-edge on every Android version (7.0 ... latest): the app handles bars / notch / keyboard itself.
+                  WindowCompat.setDecorFitsSystemWindows(window, false)
+                  window.statusBarColor = Color.TRANSPARENT
+                  window.navigationBarColor = if (Build.VERSION.SDK_INT >= 26) Color.TRANSPARENT else 0x66000000
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      window.isNavigationBarContrastEnforced = false
+                  }
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      val lp = window.attributes
+                      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                      window.attributes = lp
+                  }
+                  val c = WindowCompat.getInsetsController(window, window.decorView)
+                  c.isAppearanceLightStatusBars = true
+                  c.isAppearanceLightNavigationBars = true
                   setContent {
                       ProxyHubTheme {
                           Root()
@@ -1474,13 +1683,21 @@ jobs:
 
           import android.app.Activity
           import android.net.VpnService
+          import androidx.activity.compose.BackHandler
           import androidx.activity.compose.rememberLauncherForActivityResult
           import androidx.activity.result.contract.ActivityResultContracts
           import androidx.compose.animation.Crossfade
           import androidx.compose.foundation.background
           import androidx.compose.foundation.layout.Box
           import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.WindowInsets
+          import androidx.compose.foundation.layout.fillMaxHeight
           import androidx.compose.foundation.layout.fillMaxSize
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.ime
+          import androidx.compose.foundation.layout.safeDrawing
+          import androidx.compose.foundation.layout.widthIn
+          import androidx.compose.foundation.layout.windowInsetsPadding
           import androidx.compose.runtime.Composable
           import androidx.compose.runtime.DisposableEffect
           import androidx.compose.runtime.LaunchedEffect
@@ -1489,9 +1706,12 @@ jobs:
           import androidx.compose.runtime.mutableStateOf
           import androidx.compose.runtime.remember
           import androidx.compose.runtime.setValue
+          import androidx.compose.ui.Alignment
           import androidx.compose.ui.Modifier
           import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.platform.LocalDensity
           import androidx.compose.ui.platform.LocalLifecycleOwner
+          import androidx.compose.ui.unit.dp
           import androidx.lifecycle.Lifecycle
           import androidx.lifecycle.LifecycleEventObserver
           import kotlinx.coroutines.Dispatchers
@@ -1505,6 +1725,7 @@ jobs:
               var tab by remember { mutableIntStateOf(0) }
               var update by remember { mutableStateOf<UpdateInfo?>(null) }
               var resumeTick by remember { mutableIntStateOf(0) }
+              var allApps by remember { mutableStateOf<List<AppItem>?>(null) }
 
               // Re-check for updates every time the app comes to the foreground
               val owner = LocalLifecycleOwner.current
@@ -1518,6 +1739,16 @@ jobs:
               LaunchedEffect(resumeTick) {
                   val r = withContext(Dispatchers.IO) { runCatching { Updater.check() } }
                   r.onSuccess { update = it }
+              }
+              // Installed apps are listed once in the background (icons load lazily)
+              LaunchedEffect(resumeTick) {
+                  allApps = withContext(Dispatchers.Default) {
+                      runCatching { loadApps(ctx) }.getOrDefault(emptyList())
+                  }
+              }
+
+              BackHandler(enabled = tab != 0 || form.editing) {
+                  if (tab != 0) tab = 0 else form.editing = false
               }
 
               val vpnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -1556,40 +1787,65 @@ jobs:
                   }
               }
 
+              val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
               val u = update
               if (u != null) {
                   UpdateScreen(u)
               } else {
                   Box(Modifier.fillMaxSize().background(Bg)) {
-                  Backdrop()
-                  Column(Modifier.fillMaxSize()) {
-                      Box(Modifier.weight(1f)) {
-                          Crossfade(targetState = tab, label = "tabs") { t ->
-                              when (t) {
-                                  0 -> ConnectScreen(
-                                      form = form,
-                                      store = store,
-                                      onToggle = toggle,
-                                      onCountry = { cc ->
-                                          val tpl = store.countryTemplate
-                                          form.auth = true
-                                          form.user = if (cc == null) {
-                                              CountryTpl.remove(form.user, tpl)
-                                          } else {
-                                              CountryTpl.apply(form.user, cc, tpl)
-                                          }
-                                          reconnectIfActive()
-                                      },
-                                      onOpenSettings = { tab = 3 }
-                                  )
-                                  1 -> SavedScreen(store = store, form = form, onUse = { tab = 0 })
-                                  2 -> AppsScreen(store = store, onApplied = { reconnectIfActive() })
-                                  else -> SettingsScreen(store = store, onUpdate = { update = it })
+                      Backdrop()
+                      Box(
+                          Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                          contentAlignment = Alignment.TopCenter
+                      ) {
+                          Column(Modifier.fillMaxHeight().widthIn(max = 460.dp).fillMaxWidth()) {
+                              Box(Modifier.weight(1f).fillMaxWidth()) {
+                                  Crossfade(targetState = tab, label = "tabs") { t ->
+                                      when (t) {
+                                          0 -> ConnectScreen(
+                                              form = form,
+                                              store = store,
+                                              onToggle = toggle,
+                                              onCountry = { cc ->
+                                                  val tpl = store.countryTemplate
+                                                  form.auth = true
+                                                  form.user = if (cc == null) {
+                                                      CountryTpl.remove(form.user, tpl)
+                                                  } else {
+                                                      CountryTpl.apply(form.user, cc, tpl)
+                                                  }
+                                                  reconnectIfActive()
+                                              },
+                                              onOpenSettings = { tab = 3 }
+                                          )
+                                          1 -> SavedScreen(
+                                              store = store,
+                                              form = form,
+                                              onUse = { tab = 0 },
+                                              onNew = {
+                                                  form.currentId = null
+                                                  form.name = "New Profile"
+                                                  form.server = ""
+                                                  form.user = ""
+                                                  form.pass = ""
+                                                  form.editing = true
+                                                  tab = 0
+                                              }
+                                          )
+                                          2 -> AppsScreen(store = store, allApps = allApps, onApplied = { reconnectIfActive() })
+                                          else -> SettingsScreen(store = store, onUpdate = { update = it })
+                                      }
+                                  }
+                              }
+                              if (!imeOpen) {
+                                  BottomBar(selected = tab, onSelect = {
+                                      if (it == 0 && tab == 0) form.editing = false
+                                      tab = it
+                                  })
                               }
                           }
                       }
-                      BottomBar(selected = tab, onSelect = { tab = it })
-                  }
                   }
               }
           }
@@ -1602,6 +1858,8 @@ jobs:
           import android.content.ClipboardManager
           import android.content.Context
           import android.content.Intent
+          import android.graphics.Paint
+          import android.util.LruCache
           import android.widget.Toast
           import androidx.compose.animation.animateContentSize
           import androidx.compose.animation.core.RepeatMode
@@ -1617,8 +1875,12 @@ jobs:
           import androidx.compose.foundation.layout.Arrangement
           import androidx.compose.foundation.layout.Box
           import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.PaddingValues
           import androidx.compose.foundation.layout.Row
           import androidx.compose.foundation.layout.Spacer
+          import androidx.compose.foundation.layout.WindowInsets
+          import androidx.compose.foundation.layout.safeDrawing
+          import androidx.compose.foundation.layout.windowInsetsPadding
           import androidx.compose.foundation.layout.fillMaxHeight
           import androidx.compose.foundation.layout.fillMaxSize
           import androidx.compose.foundation.layout.fillMaxWidth
@@ -1626,6 +1888,7 @@ jobs:
           import androidx.compose.foundation.layout.padding
           import androidx.compose.foundation.layout.size
           import androidx.compose.foundation.layout.width
+          import androidx.compose.foundation.layout.widthIn
           import androidx.compose.foundation.lazy.LazyColumn
           import androidx.compose.foundation.lazy.items
           import androidx.compose.foundation.rememberScrollState
@@ -1642,10 +1905,9 @@ jobs:
           import androidx.compose.material.icons.rounded.Person
           import androidx.compose.material.icons.rounded.Refresh
           import androidx.compose.material.icons.rounded.Settings
-          import androidx.compose.material3.Checkbox
-          import androidx.compose.material3.CheckboxDefaults
           import androidx.compose.material3.DropdownMenu
           import androidx.compose.material3.DropdownMenuItem
+          import androidx.compose.material3.LinearProgressIndicator
           import androidx.compose.material3.Switch
           import androidx.compose.material3.SwitchDefaults
           import androidx.compose.material3.Text
@@ -1653,6 +1915,7 @@ jobs:
           import androidx.compose.runtime.LaunchedEffect
           import androidx.compose.runtime.getValue
           import androidx.compose.runtime.mutableStateOf
+          import androidx.compose.runtime.produceState
           import androidx.compose.runtime.remember
           import androidx.compose.runtime.rememberCoroutineScope
           import androidx.compose.runtime.setValue
@@ -1660,18 +1923,24 @@ jobs:
           import androidx.compose.ui.Modifier
           import androidx.compose.ui.draw.alpha
           import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.draw.shadow
           import androidx.compose.ui.graphics.Brush
           import androidx.compose.ui.graphics.Color
           import androidx.compose.ui.graphics.ImageBitmap
           import androidx.compose.ui.graphics.asImageBitmap
           import androidx.compose.ui.platform.LocalContext
           import androidx.compose.ui.res.painterResource
+          import androidx.compose.ui.text.SpanStyle
+          import androidx.compose.ui.text.buildAnnotatedString
           import androidx.compose.ui.text.font.FontWeight
           import androidx.compose.ui.text.input.KeyboardType
           import androidx.compose.ui.text.input.PasswordVisualTransformation
           import androidx.compose.ui.text.input.VisualTransformation
           import androidx.compose.ui.text.style.TextAlign
           import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.text.withStyle
+          import androidx.compose.ui.unit.Dp
+          import androidx.compose.ui.unit.TextUnit
           import androidx.compose.ui.unit.dp
           import androidx.compose.ui.unit.sp
           import androidx.compose.ui.window.Dialog
@@ -1683,6 +1952,25 @@ jobs:
 
           fun toast(ctx: Context, msg: String) {
               Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+          }
+
+          /** Flag emoji when the phone can draw it, otherwise the country code. */
+          @Composable
+          fun FlagBox(code: String?, width: Dp = 46.dp, height: Dp = 34.dp, fontSize: TextUnit = 22.sp) {
+              val flag = flagOf(code)
+              val ok = remember(flag) { Paint().hasGlyph(flag) }
+              Box(
+                  Modifier.size(width, height).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFFF4EA)),
+                  contentAlignment = Alignment.Center
+              ) {
+                  if (code == null || code.length != 2) {
+                      AppIcon(Ic.GLOBE, Orange, Modifier.size(height * 0.65f))
+                  } else if (ok) {
+                      Text(flag, fontSize = fontSize)
+                  } else {
+                      Text(code.uppercase(), color = Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                  }
+              }
           }
 
           // ───────────────────────────── CONNECT ─────────────────────────────
@@ -1697,172 +1985,126 @@ jobs:
           ) {
               val ctx = LocalContext.current
               var showCountry by remember { mutableStateOf(false) }
-              var protoMenu by remember { mutableStateOf(false) }
               val tpl = store.countryTemplate
               val cc = CountryTpl.extract(form.user, tpl)
               val st = VpnState.status
               val info = VpnState.info
+              val connected = st == Status.CONNECTED
+              val busy = st == Status.CONNECTING
+              val editing = form.editing
+
+              val doSave: () -> Unit = {
+                  val hp = form.hostPort()
+                  if (hp == null) {
+                      toast(ctx, "Enter a valid server:port first")
+                  } else {
+                      val list = store.profiles().toMutableList()
+                      val id = form.currentId ?: java.util.UUID.randomUUID().toString()
+                      val nm = form.name.trim().ifEmpty { "Proxy " + (list.size + 1) }
+                      val p = Profile(id, nm, form.server.trim(), form.auth, form.user, form.pass, form.proto)
+                      val idx = list.indexOfFirst { it.id == id }
+                      if (idx >= 0) list[idx] = p else list.add(p)
+                      store.saveProfiles(list)
+                      form.currentId = id
+                      form.name = nm
+                      form.editing = false
+                      toast(ctx, "Saved")
+                  }
+              }
+              val doDelete: () -> Unit = {
+                  val id = form.currentId
+                  if (id != null) {
+                      store.saveProfiles(store.profiles().filter { it.id != id })
+                      form.currentId = null
+                      toast(ctx, "Profile deleted")
+                  } else {
+                      form.server = ""
+                      form.user = ""
+                      form.pass = ""
+                      toast(ctx, "Cleared")
+                  }
+                  form.name = "New Profile"
+                  form.editing = false
+              }
+
+              val countryName: String = if (connected && info != null && info.country.isNotEmpty()) {
+                  info.country + " (" + info.countryCode.uppercase() + ")"
+              } else if (cc != null) {
+                  java.util.Locale("", cc).displayCountry + " (" + cc + ")"
+              } else {
+                  "Auto (not set)"
+              }
 
               Column(
                   Modifier
                       .fillMaxSize()
                       .verticalScroll(rememberScrollState())
-                      .padding(horizontal = 16.dp, vertical = 10.dp),
-                  verticalArrangement = Arrangement.spacedBy(12.dp)
+                      .padding(horizontal = 16.dp, vertical = 6.dp),
+                  verticalArrangement = Arrangement.spacedBy(9.dp)
               ) {
-                  // ── Header ──
-                  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                      Image(
-                          painter = painterResource(R.drawable.ic_frd_logo),
-                          contentDescription = null,
-                          modifier = Modifier.size(58.dp).clip(CircleShape)
-                      )
-                      Spacer(Modifier.width(10.dp))
-                      Box(Modifier.width(1.dp).height(46.dp).background(Color(0x33F97316)))
-                      Spacer(Modifier.width(12.dp))
-                      Column(Modifier.weight(1f)) {
-                          Row {
-                              Text("FRD ", color = Ink, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                              Text("Proxy", color = Orange, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                          }
-                          Text("Secure  •  Fast  •  Reliable", color = Muted, fontSize = 13.sp, maxLines = 1)
-                      }
-                      Box {
-                          HeaderCircle(onClick = { toast(ctx, "No new notifications") }) {
-                              Ico(Icons.Rounded.Notifications, Ink, 24.dp)
-                          }
-                          Box(
-                              Modifier
-                                  .align(Alignment.TopEnd)
-                                  .padding(top = 8.dp, end = 9.dp)
-                                  .size(9.dp)
-                                  .clip(CircleShape)
-                                  .background(Red)
-                          )
-                      }
-                      Spacer(Modifier.width(10.dp))
-                      HeaderCircle(onClick = onOpenSettings) {
-                          Ico(Icons.Rounded.Settings, Ink, 24.dp)
-                      }
-                  }
-
-                  // ── Status card ──
-                  val dotColor = when (st) {
-                      Status.IDLE -> Color(0xFF9CA3AF)
-                      Status.CONNECTING -> Orange
-                      Status.CONNECTED -> Green
-                      Status.ERROR -> Red
-                  }
-                  val statusTitle = when (st) {
-                      Status.IDLE -> "Disconnected"
-                      Status.CONNECTING -> "Connecting…"
-                      Status.CONNECTED -> "Connected"
-                      Status.ERROR -> "Failed"
-                  }
-                  val statusSub = when (st) {
-                      Status.IDLE -> "Tap Connect to start browsing"
-                      Status.CONNECTING -> "Please wait…"
-                      Status.CONNECTED -> "Your connection is protected"
-                      Status.ERROR -> VpnState.error ?: "Something went wrong"
-                  }
-                  val tr = rememberInfiniteTransition(label = "dot")
-                  val pulse by tr.animateFloat(
-                      initialValue = 0.35f,
-                      targetValue = 1f,
-                      animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
-                      label = "dotAlpha"
+                  HomeHeader(
+                      editing = editing,
+                      onBell = { toast(ctx, "No new notifications") },
+                      onSettings = onOpenSettings,
+                      onSave = doSave,
+                      onDelete = doDelete
                   )
-                  SoftCard(Modifier.fillMaxWidth(), radius = 28.dp) {
-                      DotMap(Modifier.align(Alignment.CenterEnd).size(width = 200.dp, height = 120.dp), alpha = 0.16f)
-                      Row(
-                          Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
-                          verticalAlignment = Alignment.CenterVertically
-                      ) {
-                          Column(Modifier.weight(1f)) {
-                              Text("Your Status", color = Muted, fontSize = 16.sp)
-                              Spacer(Modifier.height(8.dp))
-                              Row(verticalAlignment = Alignment.CenterVertically) {
-                                  Box(
-                                      Modifier
-                                          .size(14.dp)
-                                          .alpha(if (st == Status.CONNECTING || st == Status.CONNECTED) pulse else 1f)
-                                          .clip(CircleShape)
-                                          .background(dotColor)
-                                  )
-                                  Spacer(Modifier.width(10.dp))
-                                  Text(statusTitle, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                              }
-                              Spacer(Modifier.height(8.dp))
-                              Text(statusSub, color = Muted, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                          }
-                          ShieldHero(124.dp)
-                      }
-                  }
 
-                  // ── Server + protocol ──
-                  SoftCard(Modifier.fillMaxWidth(), radius = 30.dp) {
-                      Row(
-                          Modifier.padding(8.dp),
-                          verticalAlignment = Alignment.CenterVertically
-                      ) {
-                          Row(
-                              Modifier
-                                  .weight(1f)
-                                  .height(52.dp)
-                                  .clip(RoundedCornerShape(26.dp))
-                                  .background(Brush.horizontalGradient(Brand)),
-                              horizontalArrangement = Arrangement.Center,
-                              verticalAlignment = Alignment.CenterVertically
-                          ) {
-                              AppIcon(Ic.SERVER, Color.White, Modifier.size(24.dp))
-                              Spacer(Modifier.width(10.dp))
-                              Text("Server", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                  StatusCard(st)
+
+                  if (editing) {
+                      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                          InputCard(
+                              value = form.name,
+                              onChange = { form.name = it },
+                              label = "Profile",
+                              modifier = Modifier.weight(1f).height(58.dp),
+                              compact = true
+                          )
+                          SoftCard(Modifier.weight(1f).height(58.dp), radius = 22.dp) {
+                              ProtocolPicker(form, Modifier.padding(horizontal = 10.dp, vertical = 6.dp).align(Alignment.Center))
                           }
-                          Spacer(Modifier.width(10.dp))
-                          Box(Modifier.weight(1.25f)) {
+                      }
+                  } else {
+                      SoftCard(Modifier.fillMaxWidth(), radius = 28.dp) {
+                          Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                               Row(
                                   Modifier
-                                      .fillMaxWidth()
-                                      .clip(RoundedCornerShape(26.dp))
-                                      .clickable { protoMenu = true }
-                                      .padding(horizontal = 6.dp, vertical = 4.dp),
+                                      .weight(1f)
+                                      .height(46.dp)
+                                      .clip(RoundedCornerShape(23.dp))
+                                      .background(Brush.horizontalGradient(Brand))
+                                      .clickable { form.editing = true },
+                                  horizontalArrangement = Arrangement.Center,
                                   verticalAlignment = Alignment.CenterVertically
                               ) {
-                                  AppIcon(Ic.GLOBE, Orange, Modifier.size(30.dp))
+                                  AppIcon(Ic.SERVER, Color.White, Modifier.size(22.dp))
                                   Spacer(Modifier.width(8.dp))
-                                  Column(Modifier.weight(1f)) {
-                                      Text("Protocol", color = Muted, fontSize = 12.sp)
-                                      Text(form.proto, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                  }
-                                  AppIcon(Ic.CHEVRON_D, Orange, Modifier.size(22.dp))
+                                  FitText("Server", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                               }
-                              DropdownMenu(expanded = protoMenu, onDismissRequest = { protoMenu = false }) {
-                                  DropdownMenuItem(text = { Text("SOCKS5") }, onClick = { form.proto = "SOCKS5"; protoMenu = false })
-                                  DropdownMenuItem(text = { Text("HTTP") }, onClick = { form.proto = "HTTP"; protoMenu = false })
-                              }
+                              Spacer(Modifier.width(10.dp))
+                              ProtocolPicker(form, Modifier.weight(1.25f))
                           }
                       }
                   }
 
-                  // ── Server : Port ──
                   InputCard(
                       value = form.server,
                       onChange = { form.server = it },
                       label = "Server : Port",
-                      icon = { AppIcon(Ic.SERVER, Orange, Modifier.size(24.dp)) },
+                      icon = { AppIcon(Ic.SERVER, Orange, Modifier.size(22.dp)) },
                       keyboard = KeyboardType.Uri,
-                      maxLines = 2,
                       placeholder = "host:port",
                       trailing = {
                           Row(verticalAlignment = Alignment.CenterVertically) {
                               if (form.hostPort() != null) {
-                                  CheckBadge(30.dp)
+                                  CheckBadge(26.dp)
                                   Spacer(Modifier.width(8.dp))
                               }
                               SoftButton(
                                   text = "Paste",
-                                  height = 46.dp,
-                                  icon = { AppIcon(Ic.CLIPBOARD, Orange, Modifier.size(20.dp)) }
+                                  height = 40.dp,
+                                  icon = { AppIcon(Ic.CLIPBOARD, Orange, Modifier.size(18.dp)) }
                               ) {
                                   val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                   val clip = cm.primaryClip
@@ -1887,17 +2129,19 @@ jobs:
                       }
                   )
 
-                  // ── Authentication switch ──
                   SoftCard(Modifier.fillMaxWidth(), radius = 22.dp) {
                       Row(
-                          Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                          Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                           verticalAlignment = Alignment.CenterVertically
                       ) {
-                          ShieldBadge(Modifier.size(44.dp), lock = false)
-                          Spacer(Modifier.width(12.dp))
+                          ShieldBadge(Modifier.size(40.dp), lock = false)
+                          Spacer(Modifier.width(10.dp))
                           Column(Modifier.weight(1f)) {
-                              Text("Authentication required", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                              Text("Enable if your proxy needs auth", color = Muted, fontSize = 14.sp)
+                              FitText("Authentication required", color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                              Text(
+                                  "Enable if your proxy needs auth", color = Muted, fontSize = 12.sp,
+                                  maxLines = 2, overflow = TextOverflow.Ellipsis
+                              )
                           }
                           Switch(
                               checked = form.auth,
@@ -1914,134 +2158,63 @@ jobs:
                       }
                   }
 
-                  // ── Username / Password (full width, text wraps, never clipped) ──
-                  if (form.auth) {
+                  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                       InputCard(
                           value = form.user,
                           onChange = { form.user = it },
                           label = "Username",
-                          icon = { Ico(Icons.Rounded.Person, Orange, 26.dp) },
-                          maxLines = 4
+                          modifier = Modifier.weight(1f),
+                          icon = { Ico(Icons.Rounded.Person, Orange, 22.dp) },
+                          enabled = form.auth,
+                          compact = true,
+                          maxLines = 2
                       )
                       InputCard(
                           value = form.pass,
                           onChange = { form.pass = it },
                           label = "Password",
-                          icon = { Ico(Icons.Rounded.Lock, Orange, 24.dp) },
+                          modifier = Modifier.weight(1f),
+                          icon = { Ico(Icons.Rounded.Lock, Orange, 20.dp) },
                           keyboard = KeyboardType.Password,
                           visual = if (form.showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                          maxLines = if (form.showPass) 4 else 1,
-                          trailing = {
+                          enabled = form.auth,
+                          compact = true,
+                          labelTrailing = {
                               Box(
                                   Modifier
                                       .clip(CircleShape)
                                       .clickable { form.showPass = !form.showPass }
-                                      .padding(8.dp)
+                                      .padding(2.dp)
                               ) {
-                                  AppIcon(if (form.showPass) Ic.EYE_OFF else Ic.EYE, Muted, Modifier.size(24.dp))
+                                  AppIcon(if (form.showPass) Ic.EYE_OFF else Ic.EYE, Muted, Modifier.size(18.dp))
                               }
                           }
                       )
-
-                      // Country picker
-                      SoftCard(Modifier.fillMaxWidth(), radius = 22.dp, onClick = { showCountry = true }) {
-                          Row(
-                              Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                              verticalAlignment = Alignment.CenterVertically
-                          ) {
-                              IconBubble(44.dp) { Text(if (cc != null) flagOf(cc) else "🌍", fontSize = 24.sp) }
-                              Spacer(Modifier.width(12.dp))
-                              Column(Modifier.weight(1f)) {
-                                  Text("Country", color = Muted, fontSize = 13.sp)
-                                  Text(
-                                      if (cc != null) java.util.Locale("", cc).displayCountry + "  (" + cc + ")" else "Auto (not set)",
-                                      color = Ink,
-                                      fontSize = 17.sp,
-                                      fontWeight = FontWeight.Bold,
-                                      maxLines = 2,
-                                      overflow = TextOverflow.Ellipsis
-                                  )
-                              }
-                              SoftButton(text = "Change", height = 42.dp, textColor = Orange) { showCountry = true }
-                          }
-                      }
                   }
 
-                  // ── Profile name + save / delete ──
-                  InputCard(
-                      value = form.name,
-                      onChange = { form.name = it },
-                      label = "Profile name",
-                      icon = { AppIcon(Ic.BOOKMARK, Orange, Modifier.size(24.dp)) },
-                      trailing = {
-                          Row(verticalAlignment = Alignment.CenterVertically) {
-                              Box(
-                                  Modifier
-                                      .size(42.dp)
-                                      .clip(CircleShape)
-                                      .background(Brush.verticalGradient(Brand))
-                                      .clickable {
-                                          val hp = form.hostPort()
-                                          if (hp == null) {
-                                              toast(ctx, "Enter a valid server:port first")
-                                          } else {
-                                              val list = store.profiles().toMutableList()
-                                              val id = form.currentId ?: java.util.UUID.randomUUID().toString()
-                                              val nm = form.name.trim().ifEmpty { "Proxy " + (list.size + 1) }
-                                              val p = Profile(id, nm, form.server.trim(), form.auth, form.user, form.pass, form.proto)
-                                              val idx = list.indexOfFirst { it.id == id }
-                                              if (idx >= 0) list[idx] = p else list.add(p)
-                                              store.saveProfiles(list)
-                                              form.currentId = id
-                                              form.name = nm
-                                              toast(ctx, "Saved ✓")
-                                          }
-                                      },
-                                  contentAlignment = Alignment.Center
-                              ) { AppIcon(Ic.SAVE, Color.White, Modifier.size(22.dp)) }
-                              Spacer(Modifier.width(8.dp))
-                              Box(
-                                  Modifier
-                                      .size(42.dp)
-                                      .clip(CircleShape)
-                                      .background(Color(0xFFFFECEC))
-                                      .clickable {
-                                          val id = form.currentId
-                                          if (id != null) {
-                                              store.saveProfiles(store.profiles().filter { it.id != id })
-                                              form.currentId = null
-                                              form.name = "New Profile"
-                                              toast(ctx, "Profile deleted")
-                                          } else {
-                                              form.server = ""
-                                              form.user = ""
-                                              form.pass = ""
-                                              toast(ctx, "Cleared")
-                                          }
-                                      },
-                                  contentAlignment = Alignment.Center
-                              ) { AppIcon(Ic.TRASH, Red, Modifier.size(22.dp)) }
-                          }
-                      }
-                  )
+                  Box(
+                      Modifier
+                          .fillMaxWidth()
+                          .clip(RoundedCornerShape(50))
+                          .background(Brush.horizontalGradient(listOf(Color(0x22FFA43D), Color(0x55FF8A1F), Color(0x22FFA43D))))
+                          .padding(5.dp)
+                  ) {
+                      val boltIcon: @Composable () -> Unit = { AppIcon(Ic.BOLT, Color.White, Modifier.size(26.dp)) }
+                      OrangeButton(
+                          text = if (busy) "Connecting…  (tap to cancel)" else if (connected) "Disconnect" else "Connect",
+                          modifier = Modifier.fillMaxWidth(),
+                          height = 58.dp,
+                          busy = busy,
+                          arrow = !busy,
+                          colors = if (connected || busy) listOf(Color(0xFFFF7A59), Red) else Brand,
+                          icon = if (busy) null else boltIcon,
+                          fontSize = 22.sp,
+                          onClick = onToggle
+                      )
+                  }
 
-                  // ── Connect button ──
-                  val busy = st == Status.CONNECTING
-                  val connected = st == Status.CONNECTED
-                  val boltIcon: @Composable () -> Unit = { AppIcon(Ic.BOLT, Color.White, Modifier.size(28.dp)) }
-                  OrangeButton(
-                      text = if (busy) "Connecting…  (tap to cancel)" else if (connected) "Disconnect" else "Connect",
-                      modifier = Modifier.fillMaxWidth(),
-                      height = 66.dp,
-                      busy = busy,
-                      arrow = !busy,
-                      colors = if (connected || busy) listOf(Color(0xFFFF7A59), Red) else Brand,
-                      icon = if (busy) null else boltIcon,
-                      onClick = onToggle
-                  )
-
-                  InfoCard()
-                  Spacer(Modifier.height(4.dp))
+                  InfoCard(countryName = countryName, onCountry = { showCountry = true })
+                  Spacer(Modifier.height(2.dp))
               }
 
               if (showCountry) {
@@ -2058,7 +2231,155 @@ jobs:
           }
 
           @Composable
-          fun InfoCard() {
+          fun HomeHeader(
+              editing: Boolean,
+              onBell: () -> Unit,
+              onSettings: () -> Unit,
+              onSave: () -> Unit,
+              onDelete: () -> Unit
+          ) {
+              Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                  Image(
+                      painter = painterResource(R.drawable.ic_frd_logo),
+                      contentDescription = null,
+                      modifier = Modifier.size(52.dp).clip(CircleShape)
+                  )
+                  Spacer(Modifier.width(8.dp))
+                  Box(Modifier.width(1.dp).height(40.dp).background(Color(0x33F97316)))
+                  Spacer(Modifier.width(10.dp))
+                  Column(Modifier.weight(1f)) {
+                      Text(
+                          buildAnnotatedString {
+                              withStyle(SpanStyle(color = Ink)) { append("FRD ") }
+                              withStyle(SpanStyle(color = Orange)) { append("Proxy") }
+                          },
+                          fontSize = 24.sp,
+                          fontWeight = FontWeight.ExtraBold,
+                          maxLines = 1
+                      )
+                      FitText("Secure  •  Fast  •  Reliable", color = Muted, fontSize = 12.sp)
+                  }
+                  Spacer(Modifier.width(8.dp))
+                  if (editing) {
+                      Box(
+                          Modifier
+                              .size(44.dp)
+                              .clip(RoundedCornerShape(15.dp))
+                              .background(Brush.verticalGradient(listOf(Color(0xFFEF4444), Color(0xFFB91C1C))))
+                              .clickable(onClick = onDelete),
+                          contentAlignment = Alignment.Center
+                      ) { AppIcon(Ic.TRASH, Color.White, Modifier.size(22.dp)) }
+                      Spacer(Modifier.width(8.dp))
+                      Box(
+                          Modifier
+                              .size(44.dp)
+                              .clip(RoundedCornerShape(15.dp))
+                              .background(Brush.verticalGradient(listOf(Color(0xFF22C55E), Color(0xFF15803D))))
+                              .clickable(onClick = onSave),
+                          contentAlignment = Alignment.Center
+                      ) { AppIcon(Ic.SAVE, Color.White, Modifier.size(22.dp)) }
+                  } else {
+                      Box {
+                          HeaderCircle(onClick = onBell) { Ico(Icons.Rounded.Notifications, Ink, 22.dp) }
+                          Box(
+                              Modifier
+                                  .align(Alignment.TopEnd)
+                                  .padding(top = 8.dp, end = 9.dp)
+                                  .size(8.dp)
+                                  .clip(CircleShape)
+                                  .background(Red)
+                          )
+                      }
+                      Spacer(Modifier.width(8.dp))
+                      HeaderCircle(onClick = onSettings) { Ico(Icons.Rounded.Settings, Ink, 22.dp) }
+                  }
+              }
+          }
+
+          @Composable
+          fun StatusCard(st: Status) {
+              val dotColor = when (st) {
+                  Status.IDLE -> Color(0xFF9CA3AF)
+                  Status.CONNECTING -> Orange
+                  Status.CONNECTED -> Green
+                  Status.ERROR -> Red
+              }
+              val statusTitle = when (st) {
+                  Status.IDLE -> "Disconnected"
+                  Status.CONNECTING -> "Connecting…"
+                  Status.CONNECTED -> "Connected"
+                  Status.ERROR -> "Failed"
+              }
+              val statusSub = when (st) {
+                  Status.IDLE -> "Tap Connect to start browsing"
+                  Status.CONNECTING -> "Please wait…"
+                  Status.CONNECTED -> "Your connection is protected"
+                  Status.ERROR -> VpnState.error ?: "Something went wrong"
+              }
+              val tr = rememberInfiniteTransition(label = "dot")
+              val pulse by tr.animateFloat(
+                  initialValue = 0.35f,
+                  targetValue = 1f,
+                  animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
+                  label = "dotAlpha"
+              )
+              SoftCard(Modifier.fillMaxWidth(), radius = 26.dp) {
+                  DotMap(Modifier.align(Alignment.CenterEnd).size(width = 190.dp, height = 110.dp), alpha = 0.16f)
+                  Row(
+                      Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
+                      Column(Modifier.weight(1f)) {
+                          Text("Your Status", color = Muted, fontSize = 14.sp)
+                          Spacer(Modifier.height(4.dp))
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              Box(
+                                  Modifier
+                                      .size(12.dp)
+                                      .alpha(if (st == Status.CONNECTING || st == Status.CONNECTED) pulse else 1f)
+                                      .clip(CircleShape)
+                                      .background(dotColor)
+                              )
+                              Spacer(Modifier.width(8.dp))
+                              FitText(statusTitle, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                          }
+                          Spacer(Modifier.height(4.dp))
+                          Text(statusSub, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                      }
+                      ShieldHero(100.dp)
+                  }
+              }
+          }
+
+          @Composable
+          fun ProtocolPicker(form: FormState, modifier: Modifier = Modifier) {
+              var menu by remember { mutableStateOf(false) }
+              Box(modifier) {
+                  Row(
+                      Modifier
+                          .fillMaxWidth()
+                          .clip(RoundedCornerShape(23.dp))
+                          .clickable { menu = true }
+                          .padding(horizontal = 6.dp, vertical = 4.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
+                      AppIcon(Ic.GLOBE, Orange, Modifier.size(26.dp))
+                      Spacer(Modifier.width(8.dp))
+                      Column(Modifier.weight(1f)) {
+                          Text("Protocol", color = Muted, fontSize = 11.sp, maxLines = 1)
+                          Text(form.proto, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                      }
+                      AppIcon(Ic.CHEVRON_D, Orange, Modifier.size(20.dp))
+                  }
+                  DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                      DropdownMenuItem(text = { Text("SOCKS5") }, onClick = { form.proto = "SOCKS5"; menu = false })
+                      DropdownMenuItem(text = { Text("HTTP") }, onClick = { form.proto = "HTTP"; menu = false })
+                  }
+              }
+          }
+
+          @Composable
+          fun InfoCard(countryName: String, onCountry: () -> Unit) {
               val st = VpnState.status
               val info = VpnState.info
               val tr = rememberInfiniteTransition(label = "pulse")
@@ -2068,81 +2389,81 @@ jobs:
                   animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
                   label = "pulseAlpha"
               )
-              SoftCard(Modifier.fillMaxWidth().animateContentSize(), radius = 28.dp) {
+              SoftCard(Modifier.fillMaxWidth(), radius = 26.dp) {
                   DotMap(
-                      Modifier.align(Alignment.CenterEnd).size(width = 190.dp, height = 190.dp),
+                      Modifier.align(Alignment.CenterEnd).size(width = 190.dp, height = 170.dp),
                       alpha = 0.30f,
                       marker = true
                   )
-                  Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                  Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
                       Row(verticalAlignment = Alignment.CenterVertically) {
-                          IconBubble(44.dp) { Ico(Icons.Rounded.LocationOn, Orange, 26.dp) }
-                          Spacer(Modifier.width(12.dp))
-                          Text("Your IP Information", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                          IconBubble(38.dp) { Ico(Icons.Rounded.LocationOn, Orange, 22.dp) }
+                          Spacer(Modifier.width(10.dp))
+                          Column(Modifier.weight(1f)) {
+                              FitText("Your IP Information", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                              if (info != null && info.ip.isNotEmpty()) {
+                                  Text(info.ip, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                              }
+                          }
                           Row(
                               Modifier
                                   .clip(RoundedCornerShape(50))
                                   .background(Peach)
-                                  .padding(horizontal = 12.dp, vertical = 6.dp),
+                                  .padding(horizontal = 11.dp, vertical = 5.dp),
                               verticalAlignment = Alignment.CenterVertically
                           ) {
                               Box(
                                   Modifier
-                                      .size(9.dp)
+                                      .size(8.dp)
                                       .alpha(if (st == Status.CONNECTED || st == Status.CONNECTING) pulse else 1f)
                                       .clip(CircleShape)
                                       .background(Orange)
                               )
                               Spacer(Modifier.width(6.dp))
-                              Text("Live", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                              Text("Live", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                           }
                       }
-                      Spacer(Modifier.height(14.dp))
-                      InfoRow(Ic.SERVER, "IP address", info?.ip ?: "--")
+                      Spacer(Modifier.height(8.dp))
+                      InfoRow("Country", countryName, onCountry) { AppIcon(Ic.GLOBE, Orange, Modifier.size(24.dp)) }
+                      Spacer(Modifier.height(4.dp))
+                      InfoRow("City", info?.city?.ifEmpty { "--" } ?: "--", null) { Ico(Icons.Rounded.LocationOn, Orange, 24.dp) }
+                      Spacer(Modifier.height(4.dp))
+                      InfoRow("ISP", info?.isp?.ifEmpty { "--" } ?: "--", null) { AppIcon(Ic.TOWER, Orange, Modifier.size(24.dp)) }
                       Spacer(Modifier.height(10.dp))
-                      InfoRow(Ic.GLOBE, "Country", info?.country?.ifEmpty { "--" } ?: "--")
-                      Spacer(Modifier.height(10.dp))
-                      InfoRow(Ic.CHEVRON_R, "City", info?.city?.ifEmpty { "--" } ?: "--")
-                      Spacer(Modifier.height(10.dp))
-                      InfoRow(Ic.TOWER, "ISP", info?.isp?.ifEmpty { "--" } ?: "--")
-                      Spacer(Modifier.height(12.dp))
                       Row(
                           Modifier
                               .align(Alignment.CenterHorizontally)
                               .clip(RoundedCornerShape(50))
                               .background(Color(0xFFFFF4EA))
                               .border(1.dp, Color(0x22F97316), RoundedCornerShape(50))
-                              .padding(horizontal = 16.dp, vertical = 8.dp),
+                              .padding(horizontal = 14.dp, vertical = 6.dp),
                           verticalAlignment = Alignment.CenterVertically
                       ) {
                           Text(
                               "State: " + (info?.region?.ifEmpty { "--" } ?: "--"),
-                              color = Ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                              color = Ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                              modifier = Modifier.widthIn(max = 150.dp)
                           )
-                          Text("   |   ", color = Muted, fontSize = 14.sp)
-                          Text(
-                              "ZIP: " + (info?.zip?.ifEmpty { "--" } ?: "--"),
-                              color = Ink, fontSize = 14.sp, maxLines = 1
-                          )
+                          Text("   |   ", color = Muted, fontSize = 13.sp)
+                          Text("ZIP: " + (info?.zip?.ifEmpty { "--" } ?: "--"), color = Ink, fontSize = 13.sp, maxLines = 1)
                       }
                   }
               }
           }
 
           @Composable
-          fun InfoRow(icon: Ic, label: String, value: String) {
-              Row(verticalAlignment = Alignment.Top) {
-                  Box(Modifier.width(44.dp), contentAlignment = Alignment.TopCenter) {
-                      if (icon == Ic.CHEVRON_R) {
-                          Ico(Icons.Rounded.LocationOn, Orange, 26.dp)
-                      } else {
-                          AppIcon(icon, Orange, Modifier.size(26.dp))
-                      }
-                  }
-                  Spacer(Modifier.width(10.dp))
-                  Column(Modifier.fillMaxWidth(0.62f)) {
-                      Text(label, color = Muted, fontSize = 14.sp)
-                      Text(value, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          fun InfoRow(label: String, value: String, onClick: (() -> Unit)?, icon: @Composable () -> Unit) {
+              var m: Modifier = Modifier.fillMaxWidth(0.62f).clip(RoundedCornerShape(12.dp))
+              if (onClick != null) m = m.clickable(onClick = onClick)
+              Row(m.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                  Box(Modifier.width(34.dp), contentAlignment = Alignment.Center) { icon() }
+                  Spacer(Modifier.width(8.dp))
+                  Column(Modifier.weight(1f)) {
+                      Text(label, color = Muted, fontSize = 12.sp, maxLines = 1)
+                      Text(
+                          value, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold,
+                          maxLines = 1, overflow = TextOverflow.Ellipsis
+                      )
                   }
               }
           }
@@ -2156,14 +2477,14 @@ jobs:
                       .background(if (selected) Brush.horizontalGradient(Brand) else Brush.horizontalGradient(listOf(Color.White, Color.White)))
                       .border(1.dp, if (selected) Color.Transparent else Color(0x22F97316), shape)
                       .clickable(onClick = onClick)
-                      .padding(horizontal = 16.dp, vertical = 11.dp),
+                      .padding(horizontal = 14.dp, vertical = 9.dp),
                   verticalAlignment = Alignment.CenterVertically
               ) {
                   if (icon != null) {
                       icon()
-                      Spacer(Modifier.width(7.dp))
+                      Spacer(Modifier.width(6.dp))
                   }
-                  Text(text, color = if (selected) Color.White else Ink, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                  Text(text, color = if (selected) Color.White else Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
               }
           }
 
@@ -2179,69 +2500,56 @@ jobs:
                   mutableStateOf(store.getStr("fav_cc", "").split(",").filter { it.isNotBlank() }.toSet())
               }
               val all = remember { Countries.all() }
-              val filtered = all.filter { c ->
-                  val textOk = q.isBlank() || c.name.contains(q, true) || c.code.contains(q, true)
-                  val listOk = when (filter) {
-                      1 -> PopularCountries.contains(c.code)
-                      2 -> FastCountries.contains(c.code)
-                      3 -> favs.contains(c.code)
-                      else -> true
+              val filtered = remember(q, filter, favs) {
+                  all.filter { c ->
+                      val textOk = q.isBlank() || c.name.contains(q, true) || c.code.contains(q, true)
+                      val listOk = when (filter) {
+                          1 -> PopularCountries.contains(c.code)
+                          2 -> FastCountries.contains(c.code)
+                          3 -> favs.contains(c.code)
+                          else -> true
+                      }
+                      textOk && listOk
                   }
-                  textOk && listOk
               }
 
               Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
                   Column(
                       Modifier
+                          .widthIn(max = 440.dp)
                           .fillMaxWidth()
-                          .padding(horizontal = 14.dp)
+                          .padding(horizontal = 12.dp)
                           .fillMaxHeight(0.90f)
-                          .clip(RoundedCornerShape(30.dp))
+                          .clip(RoundedCornerShape(28.dp))
                           .background(Brush.verticalGradient(listOf(Color(0xFFFFF3E8), Color.White)))
-                          .padding(16.dp)
+                          .padding(14.dp)
                   ) {
                       Row(verticalAlignment = Alignment.CenterVertically) {
-                          IconBubble(56.dp) { AppIcon(Ic.GLOBE, Orange, Modifier.size(34.dp)) }
-                          Spacer(Modifier.width(12.dp))
+                          IconBubble(50.dp) { AppIcon(Ic.GLOBE, Orange, Modifier.size(30.dp)) }
+                          Spacer(Modifier.width(10.dp))
                           Column(Modifier.weight(1f)) {
-                              Text("Choose country", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                              Text("Select your desired country", color = Muted, fontSize = 15.sp)
+                              FitText("Choose country", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                              Text("Select your desired country", color = Muted, fontSize = 14.sp, maxLines = 1)
                           }
-                          HeaderCircle(onClick = onDismiss) { Ico(Icons.Rounded.Close, Ink, 24.dp) }
+                          HeaderCircle(onClick = onDismiss) { Ico(Icons.Rounded.Close, Ink, 22.dp) }
                       }
-                      Spacer(Modifier.height(12.dp))
+                      Spacer(Modifier.height(10.dp))
                       SearchPill(value = q, onChange = { q = it }, placeholder = "Search country or code…")
-                      Spacer(Modifier.height(10.dp))
-                      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                          FilterChip("All", { AppIcon(Ic.GLOBE, if (filter == 0) Color.White else Orange, Modifier.size(18.dp)) }, filter == 0) { filter = 0 }
-                          FilterChip("Popular", { AppIcon(Ic.STAR, if (filter == 1) Color.White else OrangeLight, Modifier.size(18.dp)) }, filter == 1) { filter = 1 }
-                          FilterChip("Fast", { AppIcon(Ic.BOLT, if (filter == 2) Color.White else OrangeLight, Modifier.size(18.dp)) }, filter == 2) { filter = 2 }
-                          FilterChip("Favorites", { Text("♥", color = if (filter == 3) Color.White else Orange, fontSize = 16.sp) }, filter == 3) { filter = 3 }
-                      }
-                      Spacer(Modifier.height(10.dp))
-
-                      // Auto row
-                      CountryRow(
-                          flag = "🌐",
-                          name = "Auto (no country)",
-                          sub = "Use auto select",
-                          code = null,
-                          selected = sel == null,
-                          fav = false,
-                          onFav = null
-                      ) { sel = null }
                       Spacer(Modifier.height(8.dp))
-
-                      LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                          FilterChip("All", { AppIcon(Ic.GLOBE, if (filter == 0) Color.White else Orange, Modifier.size(16.dp)) }, filter == 0) { filter = 0 }
+                          FilterChip("Popular", { AppIcon(Ic.STAR, if (filter == 1) Color.White else OrangeLight, Modifier.size(16.dp)) }, filter == 1) { filter = 1 }
+                          FilterChip("Fast", { AppIcon(Ic.BOLT, if (filter == 2) Color.White else OrangeLight, Modifier.size(16.dp)) }, filter == 2) { filter = 2 }
+                          FilterChip("Favorites", { Text("♥", color = if (filter == 3) Color.White else Orange, fontSize = 15.sp) }, filter == 3) { filter = 3 }
+                      }
+                      Spacer(Modifier.height(8.dp))
+                      CountryRow(null, "Auto (no country)", "Use auto select", sel == null, false, null) { sel = null }
+                      Spacer(Modifier.height(6.dp))
+                      LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                           items(filtered, key = { it.code }) { c ->
                               CountryRow(
-                                  flag = flagOf(c.code),
-                                  name = c.name,
-                                  sub = null,
-                                  code = c.code,
-                                  selected = sel == c.code,
-                                  fav = favs.contains(c.code),
-                                  onFav = {
+                                  c.code, c.name, null, sel == c.code, favs.contains(c.code),
+                                  {
                                       val next = if (favs.contains(c.code)) favs - c.code else favs + c.code
                                       favs = next
                                       store.putStr("fav_cc", next.joinToString(","))
@@ -2249,11 +2557,11 @@ jobs:
                               ) { sel = c.code }
                           }
                       }
-                      Spacer(Modifier.height(12.dp))
+                      Spacer(Modifier.height(10.dp))
                       OrangeButton(
                           text = "Select Country",
                           modifier = Modifier.fillMaxWidth(),
-                          height = 58.dp,
+                          height = 54.dp,
                           icon = { CheckBadgeWhite() },
                           onClick = { onPick(sel) }
                       )
@@ -2263,60 +2571,53 @@ jobs:
 
           @Composable
           fun CheckBadgeWhite() {
-              Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
-                  AppIcon(Ic.CHECK, Orange, Modifier.size(18.dp))
+              Box(Modifier.size(26.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                  AppIcon(Ic.CHECK, Orange, Modifier.size(16.dp))
               }
           }
 
           @Composable
           fun CountryRow(
-              flag: String,
+              code: String?,
               name: String,
               sub: String?,
-              code: String?,
               selected: Boolean,
               fav: Boolean,
               onFav: (() -> Unit)?,
               onClick: () -> Unit
           ) {
-              SoftCard(
+              FlatCard(
                   Modifier.fillMaxWidth(),
-                  radius = 20.dp,
+                  radius = 18.dp,
                   border = if (selected) Orange else null,
                   fill = if (selected) Color(0xFFFFF4EA) else Color.White,
                   onClick = onClick
               ) {
                   Row(
-                      Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                      Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                       verticalAlignment = Alignment.CenterVertically
                   ) {
-                      Box(
-                          Modifier
-                              .size(width = 48.dp, height = 36.dp)
-                              .clip(RoundedCornerShape(10.dp))
-                              .background(Color(0xFFFFF4EA)),
-                          contentAlignment = Alignment.Center
-                      ) { Text(flag, fontSize = 24.sp) }
-                      Spacer(Modifier.width(14.dp))
+                      FlagBox(code)
+                      Spacer(Modifier.width(12.dp))
                       Column(Modifier.weight(1f)) {
-                          Text(name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                          if (sub != null) Text(sub, color = Muted, fontSize = 13.sp)
+                          Text(name, color = Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                          if (sub != null) Text(sub, color = Muted, fontSize = 12.sp, maxLines = 1)
                       }
                       if (code != null) {
                           Box(
                               Modifier
                                   .clip(RoundedCornerShape(50))
                                   .background(Peach)
-                                  .padding(horizontal = 14.dp, vertical = 7.dp)
-                          ) { Text(code, color = Orange, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                          Spacer(Modifier.width(6.dp))
+                                  .padding(horizontal = 12.dp, vertical = 5.dp)
+                          ) { Text(code, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                          Spacer(Modifier.width(4.dp))
                       }
                       if (onFav != null) {
                           Box(Modifier.clip(CircleShape).clickable(onClick = onFav).padding(6.dp)) {
-                              AppIcon(Ic.STAR, if (fav) OrangeLight else Color(0xFFD5D8E2), Modifier.size(24.dp))
+                              AppIcon(Ic.STAR, if (fav) OrangeLight else Color(0xFFD5D8E2), Modifier.size(22.dp))
                           }
                       } else if (selected) {
-                          CheckBadge(34.dp)
+                          CheckBadge(28.dp)
                       }
                   }
               }
@@ -2325,85 +2626,88 @@ jobs:
           // ───────────────────────────── SAVED ─────────────────────────────
 
           @Composable
-          fun SavedScreen(store: Store, form: FormState, onUse: () -> Unit) {
+          fun ActionTile(label: String, bg: Brush, textColor: Color, onClick: () -> Unit, icon: @Composable () -> Unit) {
+              val shape = RoundedCornerShape(20.dp)
+              Column(
+                  Modifier
+                      .width(58.dp)
+                      .height(64.dp)
+                      .shadow(6.dp, shape, ambientColor = GlowAmbient, spotColor = GlowSpot)
+                      .clip(shape)
+                      .background(bg)
+                      .clickable(onClick = onClick),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.Center
+              ) {
+                  icon()
+                  Spacer(Modifier.height(4.dp))
+                  FitText(label, color = textColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp))
+              }
+          }
+
+          @Composable
+          fun SavedScreen(store: Store, form: FormState, onUse: () -> Unit, onNew: () -> Unit) {
               val ctx = LocalContext.current
               var list by remember { mutableStateOf(store.profiles()) }
               val tpl = store.countryTemplate
 
-              Column(
-                  Modifier
-                      .fillMaxSize()
-                      .verticalScroll(rememberScrollState())
-                      .padding(horizontal = 18.dp, vertical = 14.dp)
+              LazyColumn(
+                  Modifier.fillMaxSize(),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                  verticalArrangement = Arrangement.spacedBy(12.dp)
               ) {
-                  ScreenTitle(
-                      "Saved",
-                      "Manage saved proxy profiles",
-                      trailing = {
-                          HeaderCircle(onClick = {
-                              form.currentId = null
-                              form.name = "New Profile"
-                              form.server = ""
-                              form.user = ""
-                              form.pass = ""
-                              onUse()
-                          }) { Ico(Icons.Rounded.Add, Orange, 28.dp) }
-                      }
-                  )
-
+                  item {
+                      ScreenTitle(
+                          "Saved",
+                          "Manage saved proxy profiles",
+                          bar = false,
+                          trailing = { HeaderCircle(onClick = onNew, dim = 46.dp) { Ico(Icons.Rounded.Add, Orange, 26.dp) } }
+                      )
+                  }
                   if (list.isEmpty()) {
-                      SoftCard(Modifier.fillMaxWidth(), radius = 28.dp) {
-                          Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                              Text("🔖", fontSize = 48.sp)
-                              Spacer(Modifier.height(8.dp))
-                              Text("No Saved Proxy", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                              Spacer(Modifier.height(6.dp))
-                              Text(
-                                  "Save a proxy from the Connect page to see it here.",
-                                  color = Muted, fontSize = 16.sp, textAlign = TextAlign.Center
-                              )
+                      item {
+                          SoftCard(Modifier.fillMaxWidth(), radius = 26.dp) {
+                              Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                  AppIcon(Ic.BOOKMARK, Orange, Modifier.size(48.dp))
+                                  Spacer(Modifier.height(8.dp))
+                                  Text("No Saved Proxy", color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                  Spacer(Modifier.height(4.dp))
+                                  Text(
+                                      "Tap + or the Server button on Connect page to add one.",
+                                      color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center
+                                  )
+                              }
                           }
                       }
                   }
-
-                  for (p in list) {
+                  items(list, key = { it.id }) { p ->
                       val code = CountryTpl.extract(p.username, tpl)
                       val active = form.currentId == p.id
-                      SoftCard(
-                          Modifier.fillMaxWidth().padding(bottom = 14.dp).animateContentSize(),
-                          radius = 28.dp,
-                          border = if (active) PeachBorder else null
-                      ) {
-                          Column(Modifier.padding(14.dp)) {
+                      SoftCard(Modifier.fillMaxWidth(), radius = 26.dp, border = if (active) PeachBorder else null) {
+                          Column(Modifier.padding(12.dp)) {
                               Row(
                                   Modifier
                                       .clip(RoundedCornerShape(50))
                                       .background(Peach)
-                                      .padding(horizontal = 12.dp, vertical = 6.dp),
+                                      .padding(horizontal = 11.dp, vertical = 5.dp),
                                   verticalAlignment = Alignment.CenterVertically
                               ) {
-                                  AppIcon(Ic.BOOKMARK, Orange, Modifier.size(18.dp))
+                                  AppIcon(Ic.BOOKMARK, Orange, Modifier.size(16.dp))
                                   Spacer(Modifier.width(6.dp))
-                                  Text("Saved Profile", color = Orange, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                  Text("Saved Profile", color = Orange, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                               }
-                              Spacer(Modifier.height(10.dp))
+                              Spacer(Modifier.height(8.dp))
                               Row(verticalAlignment = Alignment.CenterVertically) {
-                                  Box(
-                                      Modifier
-                                          .size(60.dp)
-                                          .clip(RoundedCornerShape(18.dp))
-                                          .background(Color(0xFFFFF4EA)),
-                                      contentAlignment = Alignment.Center
-                                  ) { Text(flagOf(code), fontSize = 32.sp) }
-                                  Spacer(Modifier.width(12.dp))
+                                  FlagBox(code, 52.dp, 40.dp, 26.sp)
+                                  Spacer(Modifier.width(10.dp))
                                   Column(Modifier.weight(1f)) {
-                                      Text(p.name, color = Ink, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                      Text(p.proto + "  •  " + p.server, color = Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                      Text(p.name, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                      Text(p.proto + "  •  " + p.server, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                       if (code != null) {
                                           Row(verticalAlignment = Alignment.CenterVertically) {
-                                              Ico(Icons.Rounded.LocationOn, Orange, 18.dp)
-                                              Spacer(Modifier.width(4.dp))
-                                              Text("Country: " + code, color = Orange, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                              Ico(Icons.Rounded.LocationOn, Orange, 16.dp)
+                                              Spacer(Modifier.width(3.dp))
+                                              Text("Country: " + code, color = Orange, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                           }
                                       }
                                       if (active) {
@@ -2412,41 +2716,35 @@ jobs:
                                               Modifier
                                                   .clip(RoundedCornerShape(50))
                                                   .background(Color(0xFFE3F8EA))
-                                                  .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                  .padding(horizontal = 9.dp, vertical = 3.dp),
                                               verticalAlignment = Alignment.CenterVertically
                                           ) {
-                                              Box(Modifier.size(8.dp).clip(CircleShape).background(Green))
-                                              Spacer(Modifier.width(6.dp))
-                                              Text("In use", color = Color(0xFF15803D), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                              Box(Modifier.size(7.dp).clip(CircleShape).background(Green))
+                                              Spacer(Modifier.width(5.dp))
+                                              Text("In use", color = Color(0xFF15803D), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                           }
                                       }
                                   }
-                              }
-                              Spacer(Modifier.height(12.dp))
-                              Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                  OrangeButton(
-                                      text = "Use",
-                                      modifier = Modifier.weight(1f),
-                                      height = 52.dp,
-                                      icon = { Ico(Icons.Rounded.Settings, Color.White, 22.dp) },
+                                  Spacer(Modifier.width(8.dp))
+                                  ActionTile(
+                                      "Use", Brush.verticalGradient(Brand), Color.White,
                                       onClick = {
                                           form.load(p)
+                                          form.editing = false
                                           toast(ctx, "Loaded: " + p.name)
                                           onUse()
                                       }
-                                  )
-                                  SoftButton(
-                                      text = "Delete",
-                                      modifier = Modifier.weight(1f),
-                                      height = 52.dp,
-                                      icon = { AppIcon(Ic.TRASH, Red, Modifier.size(22.dp)) },
+                                  ) { Ico(Icons.Rounded.Settings, Color.White, 22.dp) }
+                                  Spacer(Modifier.width(8.dp))
+                                  ActionTile(
+                                      "Delete", Brush.verticalGradient(listOf(Color.White, Color(0xFFF3F4F8))), Ink,
                                       onClick = {
                                           val next = list.filter { it.id != p.id }
                                           store.saveProfiles(next)
                                           list = next
                                           if (form.currentId == p.id) form.currentId = null
                                       }
-                                  )
+                                  ) { AppIcon(Ic.TRASH, Red, Modifier.size(22.dp)) }
                               }
                           }
                       }
@@ -2456,8 +2754,17 @@ jobs:
 
           // ───────────────────────────── APPS ─────────────────────────────
 
-          data class AppItem(val label: String, val pkg: String, val icon: ImageBitmap?)
+          data class AppItem(val label: String, val pkg: String)
 
+          private val iconCache = LruCache<String, ImageBitmap>(160)
+
+          val QuickPkgs = listOf(
+              "com.facebook.katana", "com.instagram.android", "com.whatsapp", "com.twitter.android",
+              "org.telegram.messenger", "com.zhiliaoapp.musically", "com.google.android.youtube", "com.android.chrome"
+          )
+
+          /** Fast: names only. Icons are loaded lazily per visible row. */
+          @Suppress("DEPRECATION")
           fun loadApps(ctx: Context): List<AppItem> {
               val pm = ctx.packageManager
               val intent = Intent(Intent.ACTION_MAIN)
@@ -2467,16 +2774,38 @@ jobs:
               for (ri in pm.queryIntentActivities(intent, 0)) {
                   val pkg = ri.activityInfo.packageName
                   if (pkg == ctx.packageName || !seen.add(pkg)) continue
-                  val label = ri.loadLabel(pm).toString()
-                  val icon = try {
-                      ri.loadIcon(pm).toBitmap(72, 72).asImageBitmap()
-                  } catch (_: Throwable) {
-                      null
-                  }
-                  out.add(AppItem(label, pkg, icon))
+                  out.add(AppItem(ri.loadLabel(pm).toString(), pkg))
               }
               out.sortBy { it.label.lowercase() }
               return out
+          }
+
+          fun loadIcon(ctx: Context, pkg: String): ImageBitmap? {
+              val cached = iconCache.get(pkg)
+              if (cached != null) return cached
+              return try {
+                  val bm = ctx.packageManager.getApplicationIcon(pkg).toBitmap(80, 80).asImageBitmap()
+                  iconCache.put(pkg, bm)
+                  bm
+              } catch (_: Throwable) {
+                  null
+              }
+          }
+
+          @Composable
+          fun AppIconImage(pkg: String, dim: Dp) {
+              val ctx = LocalContext.current
+              val bmp by produceState<ImageBitmap?>(initialValue = iconCache.get(pkg), pkg) {
+                  if (value == null) {
+                      value = withContext(Dispatchers.IO) { loadIcon(ctx, pkg) }
+                  }
+              }
+              val b = bmp
+              if (b != null) {
+                  Image(bitmap = b, contentDescription = null, modifier = Modifier.size(dim))
+              } else {
+                  Box(Modifier.size(dim).clip(RoundedCornerShape(10.dp)).background(Peach))
+              }
           }
 
           @Composable
@@ -2490,218 +2819,243 @@ jobs:
           ) {
               SoftCard(
                   modifier,
-                  radius = 26.dp,
+                  radius = 24.dp,
                   border = if (selected) Orange else null,
                   fill = if (selected) Color(0xFFFFF4EA) else Color.White,
                   onClick = onClick
               ) {
-                  Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                  Column(Modifier.fillMaxWidth().padding(12.dp)) {
                       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                           Box(Modifier.weight(1f)) { art() }
                           Box(
                               Modifier
-                                  .size(26.dp)
+                                  .size(24.dp)
                                   .border(2.dp, if (selected) Orange else Color(0xFFC9CDD9), CircleShape),
                               contentAlignment = Alignment.Center
                           ) {
-                              if (selected) Box(Modifier.size(14.dp).clip(CircleShape).background(Orange))
+                              if (selected) Box(Modifier.size(12.dp).clip(CircleShape).background(Orange))
                           }
                       }
-                      Spacer(Modifier.height(10.dp))
-                      Text(title, color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                      Text(sub, color = Muted, fontSize = 14.sp)
+                      Spacer(Modifier.height(6.dp))
+                      FitText(title, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                      Text(sub, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                   }
               }
           }
 
           @Composable
-          fun MiniAppTile(letter: String, c1: Color, c2: Color) {
-              Box(
-                  Modifier
-                      .size(30.dp)
-                      .clip(RoundedCornerShape(9.dp))
-                      .background(Brush.linearGradient(listOf(c1, c2))),
-                  contentAlignment = Alignment.Center
-              ) { Text(letter, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold) }
+          fun AppRow(a: AppItem, on: Boolean, onToggle: () -> Unit) {
+              FlatCard(
+                  Modifier.fillMaxWidth(),
+                  radius = 16.dp,
+                  fill = if (on) Color(0xFFFFF4EA) else Color.White,
+                  border = if (on) PeachBorder else null,
+                  onClick = onToggle
+              ) {
+                  Row(
+                      Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
+                      AppIconImage(a.pkg, 36.dp)
+                      Spacer(Modifier.width(10.dp))
+                      Column(Modifier.weight(1f)) {
+                          Text(a.label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                          Text(a.pkg, color = Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      }
+                      Box(
+                          Modifier
+                              .size(22.dp)
+                              .clip(RoundedCornerShape(7.dp))
+                              .background(if (on) Orange else Color.Transparent)
+                              .border(2.dp, if (on) Orange else Color(0xFFB4B8C6), RoundedCornerShape(7.dp)),
+                          contentAlignment = Alignment.Center
+                      ) {
+                          if (on) AppIcon(Ic.CHECK, Color.White, Modifier.size(14.dp))
+                      }
+                  }
+              }
           }
 
           @Composable
-          fun AppsScreen(store: Store, onApplied: () -> Unit) {
+          fun AppsScreen(store: Store, allApps: List<AppItem>?, onApplied: () -> Unit) {
               val ctx = LocalContext.current
               var whole by remember { mutableStateOf(store.wholePhone) }
               var selected by remember { mutableStateOf(store.selectedApps) }
-              var apps by remember { mutableStateOf<List<AppItem>?>(null) }
               var query by remember { mutableStateOf("") }
               var onlySel by remember { mutableStateOf(false) }
 
-              LaunchedEffect(Unit) {
-                  apps = withContext(Dispatchers.Default) { loadApps(ctx) }
-              }
-
-              val loaded = apps
-              val shown = (loaded ?: emptyList()).filter {
-                  (!onlySel || selected.contains(it.pkg)) &&
-                      (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true))
-              }
-
-              Column(
-                  Modifier
-                      .fillMaxSize()
-                      .padding(horizontal = 18.dp, vertical = 14.dp)
-              ) {
-                  ScreenTitle("Apps", "Choose which apps will use the proxy connection.")
-
-                  Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                      ModeCard(
-                          title = "Whole Phone",
-                          sub = "Use proxy for all apps",
-                          selected = whole,
-                          modifier = Modifier.weight(1f),
-                          art = {
-                              Box(Modifier.size(64.dp)) {
-                                  Text("📱", fontSize = 44.sp, modifier = Modifier.align(Alignment.Center))
-                                  ShieldBadge(Modifier.align(Alignment.BottomEnd).size(26.dp), lock = false)
-                              }
-                          },
-                          onClick = { whole = true }
-                      )
-                      ModeCard(
-                          title = "Selected Apps",
-                          sub = "Choose specific apps",
-                          selected = !whole,
-                          modifier = Modifier.weight(1f),
-                          art = {
-                              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                      MiniAppTile("f", Color(0xFF3B82F6), Color(0xFF1D4ED8))
-                                      MiniAppTile("◎", Color(0xFFF59E0B), Color(0xFFDB2777))
-                                  }
-                                  Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                      MiniAppTile("W", Color(0xFF34D399), Color(0xFF16A34A))
-                                      MiniAppTile("X", Color(0xFF1F2937), Color(0xFF000000))
-                                  }
-                              }
-                          },
-                          onClick = { whole = false }
-                      )
+              val loaded = allApps
+              val shown = remember(loaded, query, onlySel, selected) {
+                  (loaded ?: emptyList()).filter {
+                      (!onlySel || selected.contains(it.pkg)) &&
+                          (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true))
                   }
+              }
+              val quick = remember(loaded) {
+                  val l = loaded ?: emptyList()
+                  val q = QuickPkgs.mapNotNull { p -> l.firstOrNull { it.pkg == p } }.take(6)
+                  if (q.isNotEmpty()) q else l.take(5)
+              }
 
-                  Spacer(Modifier.height(12.dp))
-
-                  if (whole) {
-                      SoftCard(Modifier.fillMaxWidth(), radius = 26.dp) {
-                          Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                              Text("📱  Whole phone mode", color = Ink, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                              Spacer(Modifier.height(6.dp))
-                              Text(
-                                  "Every app on this phone will use the proxy while connected.",
-                                  color = Muted,
-                                  fontSize = 16.sp
+              Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                  LazyColumn(
+                      Modifier.weight(1f).fillMaxWidth(),
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
+                      contentPadding = PaddingValues(bottom = 8.dp)
+                  ) {
+                      item {
+                          ScreenTitle(
+                              "Apps",
+                              "Choose which apps will use the proxy connection.",
+                              trailing = {
+                                  HeaderCircle(onClick = { whole = false; onlySel = !onlySel }, dim = 44.dp) {
+                                      AppIcon(Ic.GRID, Orange, Modifier.size(22.dp))
+                                  }
+                              }
+                          )
+                      }
+                      item {
+                          Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                              ModeCard(
+                                  title = "Whole Phone",
+                                  sub = "Use proxy for all apps",
+                                  selected = whole,
+                                  modifier = Modifier.weight(1f),
+                                  art = { PhoneArt(58.dp) },
+                                  onClick = { whole = true }
+                              )
+                              ModeCard(
+                                  title = "Selected Apps",
+                                  sub = "Choose specific apps",
+                                  selected = !whole,
+                                  modifier = Modifier.weight(1f),
+                                  art = {
+                                      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                              AppGlyph(0, 27.dp)
+                                              AppGlyph(1, 27.dp)
+                                          }
+                                          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                              AppGlyph(2, 27.dp)
+                                              AppGlyph(3, 27.dp)
+                                          }
+                                      }
+                                  },
+                                  onClick = { whole = false }
                               )
                           }
                       }
-                      Spacer(Modifier.weight(1f))
-                  } else {
-                      SearchPill(value = query, onChange = { query = it }, placeholder = "Search apps…")
-                      Spacer(Modifier.height(10.dp))
-                      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                          OrangeButton(
-                              text = "Select All",
-                              modifier = Modifier.weight(1f),
-                              height = 52.dp,
-                              icon = { CheckBadgeWhite() },
-                              onClick = { selected = selected + shown.map { it.pkg } }
-                          )
-                          SoftButton(
-                              text = "Unselect",
-                              modifier = Modifier.weight(1f),
-                              height = 52.dp,
-                              icon = { AppIcon(Ic.TRASH, Orange, Modifier.size(22.dp)) },
-                              onClick = { selected = selected - shown.map { it.pkg }.toSet() }
-                          )
-                      }
-                      Spacer(Modifier.height(10.dp))
-                      Row(verticalAlignment = Alignment.CenterVertically) {
-                          FilterChip(
-                              "All (" + (loaded?.size ?: 0) + ")",
-                              { AppIcon(Ic.GRID, if (!onlySel) Color.White else Orange, Modifier.size(18.dp)) },
-                              !onlySel
-                          ) { onlySel = false }
-                          Spacer(Modifier.width(8.dp))
-                          FilterChip(
-                              "Selected (" + selected.size + ")",
-                              { AppIcon(Ic.CHECK, if (onlySel) Color.White else Orange, Modifier.size(18.dp)) },
-                              onlySel
-                          ) { onlySel = true }
-                          Spacer(Modifier.weight(1f))
-                          Text(shown.size.toString() + " apps", color = Muted, fontSize = 14.sp)
-                      }
-                      Spacer(Modifier.height(10.dp))
-
-                      SoftCard(Modifier.weight(1f).fillMaxWidth(), radius = 26.dp) {
-                          if (loaded == null) {
-                              Text("Loading installed apps…", color = Muted, modifier = Modifier.padding(18.dp))
-                          } else if (shown.isEmpty()) {
-                              Column(
-                                  Modifier.fillMaxSize().padding(16.dp),
-                                  horizontalAlignment = Alignment.CenterHorizontally,
-                                  verticalArrangement = Arrangement.Center
-                              ) {
-                                  Text("📦", fontSize = 64.sp)
-                                  Spacer(Modifier.height(8.dp))
-                                  Text(
-                                      if (query.isNotBlank()) "No apps found" else "No apps selected",
-                                      color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold
-                                  )
-                                  Text(
-                                      if (query.isNotBlank()) "Try a different search" else "Choose apps to use proxy connection",
-                                      color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center
-                                  )
+                      if (whole) {
+                          item {
+                              SoftCard(Modifier.fillMaxWidth(), radius = 24.dp) {
+                                  Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                                      Text("Whole phone mode", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                      Spacer(Modifier.height(4.dp))
+                                      Text(
+                                          "Every app on this phone will use the proxy while connected.",
+                                          color = Muted, fontSize = 15.sp
+                                      )
+                                  }
                               }
-                          } else {
-                              LazyColumn(Modifier.fillMaxSize()) {
-                                  items(shown, key = { it.pkg }) { a ->
-                                      val on = selected.contains(a.pkg)
+                          }
+                      } else {
+                          item { SearchPill(value = query, onChange = { query = it }, placeholder = "Search apps…") }
+                          if (quick.isNotEmpty()) {
+                              item {
+                                  FlatCard(Modifier.fillMaxWidth(), radius = 24.dp, fill = Color(0xFFFFF1E4)) {
                                       Row(
-                                          Modifier
-                                              .fillMaxWidth()
-                                              .clickable { selected = if (on) selected - a.pkg else selected + a.pkg }
-                                              .padding(horizontal = 14.dp, vertical = 8.dp),
+                                          Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                          horizontalArrangement = Arrangement.SpaceEvenly,
                                           verticalAlignment = Alignment.CenterVertically
                                       ) {
-                                          if (a.icon != null) {
-                                              Image(bitmap = a.icon, contentDescription = null, modifier = Modifier.size(42.dp))
-                                          } else {
-                                              Box(Modifier.size(42.dp))
+                                          for (a in quick) {
+                                              val on = selected.contains(a.pkg)
+                                              Box(
+                                                  Modifier
+                                                      .clip(RoundedCornerShape(14.dp))
+                                                      .border(2.dp, if (on) Orange else Color.Transparent, RoundedCornerShape(14.dp))
+                                                      .clickable { selected = if (on) selected - a.pkg else selected + a.pkg }
+                                                      .padding(3.dp)
+                                              ) { AppIconImage(a.pkg, 40.dp) }
                                           }
-                                          Spacer(Modifier.width(12.dp))
-                                          Column(Modifier.weight(1f)) {
-                                              Text(a.label, color = Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                              Text(a.pkg, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                          }
-                                          Checkbox(
-                                              checked = on,
-                                              onCheckedChange = null,
-                                              colors = CheckboxDefaults.colors(
-                                                  checkedColor = Orange,
-                                                  uncheckedColor = Color(0xFFB4B8C6),
-                                                  checkmarkColor = Color.White
-                                              )
-                                          )
                                       }
                                   }
                               }
                           }
+                          item {
+                              Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                  OrangeButton(
+                                      text = "Select All",
+                                      modifier = Modifier.weight(1f),
+                                      height = 48.dp,
+                                      icon = { CheckBadgeWhite() },
+                                      fontSize = 16.sp,
+                                      onClick = { selected = selected + shown.map { it.pkg } }
+                                  )
+                                  SoftButton(
+                                      text = "Unselect",
+                                      modifier = Modifier.weight(1f),
+                                      height = 48.dp,
+                                      icon = { AppIcon(Ic.TRASH, Orange, Modifier.size(20.dp)) },
+                                      onClick = { selected = selected - shown.map { it.pkg }.toSet() }
+                                  )
+                              }
+                          }
+                          item {
+                              Row(verticalAlignment = Alignment.CenterVertically) {
+                                  FilterChip(
+                                      "All (" + (loaded?.size ?: 0) + ")",
+                                      { AppIcon(Ic.GRID, if (!onlySel) Color.White else Orange, Modifier.size(16.dp)) },
+                                      !onlySel
+                                  ) { onlySel = false }
+                                  Spacer(Modifier.width(8.dp))
+                                  FilterChip(
+                                      "Selected (" + selected.size + ")",
+                                      { AppIcon(Ic.CHECK, if (onlySel) Color.White else Orange, Modifier.size(16.dp)) },
+                                      onlySel
+                                  ) { onlySel = true }
+                                  Spacer(Modifier.weight(1f))
+                                  Text(shown.size.toString() + " apps", color = Muted, fontSize = 13.sp, maxLines = 1)
+                              }
+                          }
+                          if (loaded == null) {
+                              item { Text("Loading installed apps…", color = Muted, modifier = Modifier.padding(16.dp)) }
+                          } else if (shown.isEmpty()) {
+                              item {
+                                  FlatCard(Modifier.fillMaxWidth(), radius = 24.dp) {
+                                      Column(
+                                          Modifier.fillMaxWidth().padding(16.dp),
+                                          horizontalAlignment = Alignment.CenterHorizontally
+                                      ) {
+                                          OpenBoxArt(90.dp)
+                                          Spacer(Modifier.height(6.dp))
+                                          Text(
+                                              if (query.isNotBlank()) "No apps found" else "No apps selected",
+                                              color = Ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold
+                                          )
+                                          Text(
+                                              if (query.isNotBlank()) "Try a different search" else "Choose apps to use proxy connection",
+                                              color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center
+                                          )
+                                      }
+                                  }
+                              }
+                          } else {
+                              items(shown, key = { it.pkg }) { a ->
+                                  val on = selected.contains(a.pkg)
+                                  AppRow(a, on) { selected = if (on) selected - a.pkg else selected + a.pkg }
+                              }
+                          }
                       }
                   }
-
-                  Spacer(Modifier.height(12.dp))
+                  Spacer(Modifier.height(6.dp))
                   OrangeButton(
                       text = if (whole) "Save" else "Save (" + selected.size + ")",
                       modifier = Modifier.fillMaxWidth(),
-                      height = 62.dp,
+                      height = 56.dp,
                       arrow = true,
-                      icon = { AppIcon(Ic.SAVE, Color.White, Modifier.size(26.dp)) },
+                      icon = { AppIcon(Ic.SAVE, Color.White, Modifier.size(24.dp)) },
+                      fontSize = 20.sp,
                       onClick = {
                           store.wholePhone = whole
                           store.selectedApps = selected
@@ -2804,7 +3158,7 @@ jobs:
                           if (open) {
                               Spacer(Modifier.height(8.dp))
                               Text(
-                                  "How the country code is written inside the proxy username. [CC] = code like IT. {cc} = lowercase like it.",
+                                  "How the country code is written inside the proxy username. {CC} = code like IT. {cc} = lowercase like it.",
                                   color = Muted,
                                   fontSize = 16.sp
                               )
@@ -2839,7 +3193,7 @@ jobs:
                                       .padding(horizontal = 14.dp, vertical = 12.dp),
                                   verticalAlignment = Alignment.CenterVertically
                               ) {
-                                  Text("💡", fontSize = 24.sp)
+                                  AppIcon(Ic.BULB, OrangeDeep, Modifier.size(22.dp))
                                   Spacer(Modifier.width(10.dp))
                                   Text(
                                       "Example:  -country-{CC}  or  _country-{cc}",
@@ -2893,11 +3247,12 @@ jobs:
                   Modifier
                       .fillMaxSize()
                       .background(Brush.verticalGradient(listOf(OrangeLight, Orange, OrangeDeep)))
+                      .windowInsetsPadding(WindowInsets.safeDrawing)
                       .padding(28.dp),
                   contentAlignment = Alignment.Center
               ) {
                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                      Text("🚀", fontSize = 72.sp, modifier = Modifier.alpha(bob))
+                      ShieldBadge(Modifier.size(96.dp).alpha(bob), lock = false, white = true)
                       Spacer(Modifier.height(12.dp))
                       Text("Update required", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
                       Spacer(Modifier.height(8.dp))
@@ -3844,6 +4199,7 @@ jobs:
           APP_ABI := armeabi-v7a arm64-v8a x86_64
           APP_CFLAGS := -O3 -DPKGNAME=com/proxyhub/app -DCLSNAME=TProxyService
           NDK_TOOLCHAIN_VERSION := clang
+          APP_SUPPORT_FLEXIBLE_PAGE_SIZES := true
           __MK_EOF__
 
           # Probe build (arm64 only) to find out which Java class the native library really expects
